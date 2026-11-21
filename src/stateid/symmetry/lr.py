@@ -6,6 +6,7 @@ import numpy as np
 
 from stateid._validation import matrix, positive_tolerance
 from .analysis import SymmetryAnalysis, analyze_c3v, _match_c3v_representations
+from .exciton import apply_particle_hole_sewing
 from .representation import Representation
 from .tables import C3V_CLASSES
 
@@ -114,9 +115,8 @@ def analyze_tda_c3v(amplitudes, operations, *, reference_occupied_operations, at
         for o,v,(no,nv) in zip(occ,vir,dimensions):
             end = offset+no*nv
             tensor = x[offset:end].reshape(no,nv,x.shape[1])
-            # For each root: D_occ.conj() @ X @ D_virt.T.
-            transformed[offset:end] = (phase*np.einsum('ij,jbs,ab->ias',
-                o[name].conj(), tensor, v[name], optimize=True)).reshape(no*nv,x.shape[1])
+            mapped = apply_particle_hole_sewing(tensor, o[name], v[name])
+            transformed[offset:end] = (phase * mapped).reshape(no*nv, x.shape[1])
             offset = end
         d = x.conj().T @ transformed
         closure = float(np.linalg.norm(transformed-x @ d)/np.sqrt(x.shape[1]))

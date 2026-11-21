@@ -278,3 +278,15 @@ stateid/
 [分析示例](examples/abacus_non_gamma.py) 可读取原始输出复现。
 106 项测试通过；β 的第 14 带为 A1，15/16 为 E（[111] 非 Γ 点），
 这是小周期模型的 KS 空间标签，不能直接替代稀释 NV 的 ³E 激发态结论。
+
+## 配置驱动的分析命令
+
+```bash
+OPENBLAS_NUM_THREADS=1 python -m stateid analysis.json -o report.json
+# editable 安装后亦可：stateid analysis.json -o report.json
+```
+
+JSON 指定 `little_group` 功能、ABACUS 计算根目录、采样 k 点、自旋以及自动带边
+或显式带子空间。报告输出 irrep、各操作 character/复本征值、误差、容差与输入 hash。
+详见 [JSON workflow 教程](docs/tutorials/09-json-workflow.md)和
+[示例配置](examples/little-group.json)（需本地计算数据）。

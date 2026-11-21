@@ -6,6 +6,7 @@ import re
 import numpy as np
 
 from stateid._validation import metric
+from .abacus_lr import read_abacus_tda
 from .arrays import read_lr_npz, read_overlap_npy
 from .csr import read_csr
 from .models import OrbitalData
@@ -29,6 +30,10 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
         lines = [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
     except UnicodeError as exc:
         raise UnsupportedFormatError("binary wavefunctions are not supported") from exc
+    # New text writers prepend version/time/ionic-step comments. Strip only
+    # the preamble so appended frames still fail the single-frame contract.
+    header = next((i for i, line in enumerate(lines) if not line.startswith("#")), len(lines))
+    lines = lines[header:]
     is_complex = bool(lines and re.fullmatch(r"\d+\s+\(index of k points\)", lines[0]))
     is_gamma = bool(lines and re.fullmatch(r"\d+\s+\(number of bands\)", lines[0]))
     if (not (is_complex or is_gamma) or (format == "gamma_text" and not is_gamma)
@@ -124,10 +129,17 @@ class AbacusReader:
             return np.stack([metric(sk, realspace.basis_size, atol) for sk in s])
         raise UnsupportedFormatError("supported overlap formats: stateid_npy, abacus_csr (old/new text)")
 
-    def read_lr_eigenvectors(self, path, *, format):
+    def read_lr_eigenvectors(self, path, *, format, **layout):
+        """Read exchange NPZ or native TDA with explicitly supplied layout."""
         if format == "stateid_npz":
+            if layout:
+                raise ValueError("stateid_npz already contains the transition layout")
             return read_lr_npz(path)
-        raise UnsupportedFormatError("native ABACUS LR amplitudes need MPI distribution and ph-order metadata; adapter pending")
+        if format == "abacus_tda":
+            return read_abacus_tda(path, **layout)
+        raise UnsupportedFormatError(
+            "supported LR formats: stateid_npz, abacus_tda (explicit native TDA layout)"
+        )
 
 
 def read_multik_wavefunctions(directory, *, kpoints, lattice_vectors, nspin,

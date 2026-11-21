@@ -324,3 +324,19 @@ See [tutorial 08](docs/tutorials/08-real-abacus-nv.md), the runnable
 [analysis example](examples/abacus_non_gamma.py), and the
 [unmodified regression data](tests/fixtures/nv_non_gamma/README.md).
 106 tests pass; this small periodic model is not a dilute NV excitation benchmark.
+
+## Run a configured analysis
+
+Analyze one sampled k point without writing a Python script:
+
+```bash
+OPENBLAS_NUM_THREADS=1 python -m stateid analysis.json -o report.json
+# After editable installation: stateid analysis.json -o report.json
+```
+
+The JSON specifies `task="little_group"`, an ABACUS run directory, a sampled
+k point, spin channel, and automatic band edges or explicit band subspaces.
+Reports include validated irreps, per-operation characters and complex spectra,
+diagnostics, tolerances, and input hashes. See the
+[JSON workflow guide](docs/tutorials/09-json-workflow.md) and
+[example configuration](examples/little-group.json) (local calculation data required).

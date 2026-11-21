@@ -18,6 +18,17 @@ class IOTests(unittest.TestCase):
         assert_allclose(data.band_numbers, [1, 2, 3])
         self.assertEqual(data.spin, "beta")
 
+    def test_wavefunction_writer_preamble_keeps_single_frame_contract(self):
+        preamble = "# ABACUS version: v3.11.0-beta13\n# IONIC STEP 1\n"
+        frame = preamble + FIXTURE.read_text()
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "wf_nao.txt"
+            path.write_text(frame)
+            assert_allclose(read_gamma_wavefunctions(path).coefficients, np.eye(3))
+            path.write_text(frame + frame)
+            with self.assertRaises(UnsupportedFormatError):
+                read_gamma_wavefunctions(path)
+
     def test_gamma_rejects_corrupt_and_unsupported(self):
         original = FIXTURE.read_text()
         variants = [original + original, "1 (index of k points)\n0 0 0\n" + original,

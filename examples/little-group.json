@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "task": "little_group",
+  "run_directory": "../.real-tests/cs2agincl6-pbe-20261010",
+  "suffix": "stateid",
+  "kpoint": {"fractional": [0, 0, 0]},
+  "selection": {"mode": "band_edges"},
+  "labels": {"mode": "irrep", "kpoint_name": "GM"},
+  "verify_hamiltonian": true
+}

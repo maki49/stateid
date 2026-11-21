@@ -29,3 +29,10 @@ __all__ += ["BlochAOOperation", "bloch_from_ao_operation", "build_bloch_ao_opera
             "IrrepLabels", "c3v_labels", "irrep_labels", "match_irrep_labels",
             "labels_from_character_table", "SewingMatrix", "project_sewing_matrix",
             "decompose_characters"]
+
+from .exciton import (ExcitonSymmetryAnalysis, ParticleHoleBlock, analyze_tda_exciton,
+                      apply_particle_hole_sewing, kpoint_permutations,
+                      reference_determinant_characters)
+
+__all__ += ["ExcitonSymmetryAnalysis", "ParticleHoleBlock", "analyze_tda_exciton",
+            "apply_particle_hole_sewing", "kpoint_permutations", "reference_determinant_characters"]
