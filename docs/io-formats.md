@@ -111,9 +111,14 @@ m/v/f/mag 等尾字段原样保留，不解释为磁群。默认单位常数与�
 保留舍入后的权重，不强制重归一化。`read_input_parameters` 返回原始字符串，
 包括 INPUT.info 中合法的空参数；不替用户补默认值。
 
-`read_scf_log` / `AbacusReader.read_output` 只解释单次 SCF 状态/版本/commit/
-迭代数/最终 eV 能量，多离子步拒绝；没有收敛标志时为 False。
-它不提供原生 LR 元数据。
+`read_scf_log` 默认解释单次 SCF 的状态、版本、commit、迭代数和最终 eV 能量。
+对弛豫日志可显式传入一基 `ionic_step`，读取该步的 SCF 状态与 KS 总能量。
+没有收敛标志时，`converged` 为 False。`AbacusReader.read_output` 使用默认的单步模式。
+
+`read_abacus_tda_calculation` 组合原生振幅、同帧 WFC、S(R) 与结构并保留 SHA256。
+固定晶胞弛豫显式传入零基 `step`，这个索引与原生 LR 文件名一致。
+读取器核对对应的 `STRU{step+1}`、`g{step+1}` WFC 与 S(R) 头部原子坐标和步号。
+分析 AO 对称操作时还需要相同原子顺序的 AO 标签。
 
 `read_multik_wavefunctions(WFC_dir, kpoints=..., lattice_vectors=...,
 nspin=..., ionic_step=1)` 返回 (spin, spatial_k) 的二重 tuple。

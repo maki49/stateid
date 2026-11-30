@@ -29,7 +29,7 @@
 | LR eigenvector IO | `stateid_npz` v1 的 X/Y、能量、ph 映射 | ABACUS 原生完整 LR 文件、MPI 分片重组 |
 | symmetry | S-正交化、Bloch s/p/d AO 变换、小群、spgrep 表示、通用分解、可选 IrRep 标签、Γ TDA 根投影 | 多 k LR、SOC/磁群 |
 | 球谐约定 | ABACUS m 顺序、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
-| spin | unrestricted 行列式 ⟨S²⟩；给定 S²_ph 的 TDA 收缩 | 自动构建 S²_ph；完整 LR 的自旋响应方法 |
+| spin | unrestricted 行列式和自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
 `UnsupportedFormatError`），不会猜测矩阵顺序或用虚构数据继续计算。
@@ -113,7 +113,7 @@ Sk_checked = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr",
 orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 ```
 
-采用 pyATB 同样的 cell gauge：\(X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)\)。
+采用 pyATB 同样的 cell gauge：$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)$。
 不乘 k 权重、不除以 R 数，不假设单个 X(R) 是 Hermitian。
 多离子步文件必须显式选 `frame=0,1,...`（文件段序号，不是原始 step 标签）。
 波函数头中的 `k_cartesian` 是 **2π/lat0 单位的笛卡尔坐标**，不能直接当 kpoints；
@@ -122,15 +122,15 @@ orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 
 ## 物理核心：表示矩阵与 character
 
-轨道按列存储：\( |\psi_n\rangle=\sum_\mu |\phi_\mu\rangle C_{\mu n} \)，
-AO 重叠为 \(S_{\mu\nu}=\langle\phi_\mu|\phi_\nu\rangle\)。定义
+轨道按列存储：$ |\psi_n\rangle=\sum_\mu |\phi_\mu\rangle C_{\mu n} $，
+AO 重叠为 $S_{\mu\nu}=\langle\phi_\mu|\phi_\nu\rangle$。定义
 
 \[
 \hat R|\phi_\nu\rangle=\sum_\mu|\phi_\mu\rangle T_{\mu\nu}(R),\qquad
 M_{\mu\nu}(R)=\langle\phi_\mu|\hat R|\phi_\nu\rangle=(ST)_{\mu\nu}.
 \]
 
-若 \(C^\dagger SC=I\)，则
+若 $C^\dagger SC=I$，则
 
 \[
 \boxed{D(R)=C^\dagger M(R)C=C^\dagger ST(R)C},\qquad
@@ -140,9 +140,9 @@ M_{\mu\nu}(R)=\langle\phi_\mu|\hat R|\phi_\nu\rangle=(ST)_{\mu\nu}.
 代码必须显式选择 `operator_kind="coefficient"`（输入 T）或 `"matrix_element"`
 （输入 M）。**本库的 M 定义不等同于 ABACUS 源码中所有名叫 M 的对象。**
 
-对尚未正交归一的子空间，计算 \(G=C^\dagger SC\)，再构造
-\(Q=CG^{-1/2}\)，用 Q 代替 C。若 G 奇异则要求重新选择子空间，不静默丢弃轨道。
-投影算符的 AO 系数表示为 \(P=QQ^\dagger S\)，闭合误差由
+对尚未正交归一的子空间，计算 $G=C^\dagger SC$，再构造
+$Q=CG^{-1/2}$，用 Q 代替 C。若 G 奇异则要求重新选择子空间，不静默丢弃轨道。
+投影算符的 AO 系数表示为 $P=QQ^\dagger S$，闭合误差由
 
 \[
 \epsilon_R=\frac{\|T(R)Q-QD(R)\|_S}{\sqrt{d}},\quad
@@ -154,8 +154,8 @@ M_{\mu\nu}(R)=\langle\phi_\mu|\hat R|\phi_\nu\rangle=(ST)_{\mu\nu}.
 
 ### 为什么不能只看单根简并轨道
 
-E 是二维不可约表示。对简并对 \(C_E=(c_1,c_2)\)，数值求解器可以返回任何
-\(C'_E=C_EU\)，其中 U 为二维酉矩阵。于是
+E 是二维不可约表示。对简并对 $C_E=(c_1,c_2)$，数值求解器可以返回任何
+$C'_E=C_EU$，其中 U 为二维酉矩阵。于是
 
 \[
 D'(R)=U^\dagger D(R)U,\qquad \operatorname{Tr}D'(R)=\operatorname{Tr}D(R).
@@ -170,7 +170,7 @@ D'(R)=U^\dagger D(R)U,\qquad \operatorname{Tr}D'(R)=\operatorname{Tr}D(R).
 | A2 | 1 | 1 | −1 |
 | E（二维 irrep） | 2 | −1 | 0 |
 
-重数采用 \(n_\alpha=\frac16\sum_c |c|\chi_\alpha(c)^*\chi(c)\)。
+重数采用 $n_\alpha=\frac16\sum_c |c|\chi_\alpha(c)^*\chi(c)$。
 程序检查其非负整数性和重构误差；可以识别 A1+E 等可约表示，不强行归为单个 irrep。
 
 ## 自旋：⟨S²⟩ 能回答什么
@@ -189,10 +189,10 @@ D'(R)=U^\dagger D(R)U,\qquad \operatorname{Tr}D'(R)=\operatorname{Tr}D(R).
 UKS 中该式是辅助行列式的诊断，不是精确相互作用多电子态的自旋测量。
 期望值本身也不能普遍证明自旋纯度，混合态可能具有相同的平均值。
 
-TDA 的预留路线是，在指定的正交行列式/CSF 基底中构造完整算符后计算
-\(X^\dagger S^2_{ph}X/(X^\dagger X)\)。现有 `tda_s2` 只负责这个收缩；
-`build_s2_ph` 尚待实现。完整 LR 的 X/Y 具有响应理论的归一化，不能直接套用
-普通 CI 向量公式，`lr_s2` 暂时明确拒绝计算。推导见[自旋教程](docs/tutorials/02-spin.md)。
+自旋守恒的 TDA 根可用 `tda_singles_s2` 从跨自旋轨道重叠及相干振幅直接计算，
+无需构造稠密 S² 算符。`python -m stateid.spin_workflow spin.json` 可用同一步
+ABACUS 输出比较各根、参考态和目标自旋。`tda_s2` 也接受显式提供的绝对算符。
+完整 LR 需要独立的响应态定义。详见[推导和 ABACUS 验证](docs/excited-state-spin.md)。
 
 ## NV⁻：未来使用示意
 

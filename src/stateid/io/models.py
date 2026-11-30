@@ -16,6 +16,7 @@ class OrbitalData:
     source: str
     k_index: int | None = None  # one-based file label; not inferred from filename
     k_cartesian: np.ndarray | None = None  # ABACUS kvec_c in 2pi/lat0 units
+    ionic_step: int | None = None  # one-based when the WFC header provides it
 
 
 @dataclass(frozen=True)

@@ -84,6 +84,21 @@ def _header(lines):
                 or not np.isfinite(meta["lattice_constant_angstrom"]) or meta["lattice_constant_angstrom"] <= 0):
             raise ValueError("invalid lattice metadata in new CSR header")
         meta["lattice_vectors"] = lattice
+        atoms = [row for row in cell[5:] if not row.startswith("#")]
+        if atoms:
+            if len(atoms) < 4 or atoms[2] != "Direct":
+                raise ValueError("invalid atomic structure in new CSR header")
+            labels = atoms[0].split()
+            counts = [int(value) for value in atoms[1].split()]
+            if (len(labels) != len(counts) or min(counts, default=0) < 1
+                    or sum(counts) != len(atoms[3:])):
+                raise ValueError("invalid atom count in new CSR header")
+            positions = np.array([[float(value) for value in row.split()] for row in atoms[3:]])
+            if positions.shape != (sum(counts), 3) or not np.all(np.isfinite(positions)):
+                raise ValueError("invalid fractional coordinates in new CSR header")
+            meta["fractional_positions"] = positions
+            meta["species"] = tuple(label for label, count in zip(labels, counts)
+                                    for _ in range(count))
         notes = [line.partition(":")[2].strip() for line in cell
                  if line.startswith("# representation:")]
         if notes:

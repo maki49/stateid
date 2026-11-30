@@ -33,6 +33,13 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     # New text writers prepend version/time/ionic-step comments. Strip only
     # the preamble so appended frames still fail the single-frame contract.
     header = next((i for i, line in enumerate(lines) if not line.startswith("#")), len(lines))
+    step_lines = [line for line in lines[:header] if line.startswith("# IONIC STEP")]
+    ionic_step = None
+    if step_lines:
+        match = re.match(r"# IONIC STEP\s+([1-9]\d*)(?=\D|$)", step_lines[0])
+        if len(step_lines) != 1 or match is None:
+            raise ValueError("invalid WFC ionic step metadata")
+        ionic_step = int(match[1])
     lines = lines[header:]
     is_complex = bool(lines and re.fullmatch(r"\d+\s+\(index of k points\)", lines[0]))
     is_gamma = bool(lines and re.fullmatch(r"\d+\s+\(number of bands\)", lines[0]))
@@ -90,7 +97,7 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     if pos != len(lines):
         raise UnsupportedFormatError("extra data after one frame; append-mode/multiple frames are not supported")
     return OrbitalData(np.array(columns).T, np.array(energies), np.array(occupations),
-                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian)
+                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step)
 
 
 def read_gamma_wavefunctions(path, *, spin="unspecified"):

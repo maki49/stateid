@@ -167,24 +167,46 @@ def read_input_parameters(path):
     return values
 
 
-def read_scf_log(path):
-    """Read status/provenance of one ABACUS running_scf.log SCF calculation.
+def read_scf_log(path, *, ionic_step=None):
+    """Read convergence and provenance for an ABACUS KS calculation.
 
-    Absence of a convergence marker means False (not assumed success).
-    Multiple ionic steps/runs are rejected. This is not an LR log reader.
+    The default accepts one static SCF calculation. For a relaxation log
+    select its one-based ionic_step explicitly; report the KS energy of
+    that selected step as printed after SCF convergence.
     """
     text = Path(path).read_text()
     versions = re.findall(r"^\s*ABACUS\s+(\S+)\s*$", text, re.M)
-    finals = re.findall(r"!FINAL_ETOT_IS\s+(\S+)\s+eV", text)
-    iterations = re.findall(r"#ION MOVE#\s+(\d+)\s+#ELEC ITER#\s+(\d+)", text)
+    iterations = list(re.finditer(r"#ION MOVE#\s+(\d+)\s+#ELEC ITER#\s+(\d+)", text))
     if len(versions) != 1 or not iterations:
-        raise UnsupportedFormatError("expected a single running_scf.log with SCF iterations")
-    steps = {int(ion) for ion, _ in iterations}
-    if len(steps) != 1 or len(finals) > 1 or text.count("#SCF IS CONVERGED#") > 1:
-        raise UnsupportedFormatError("multiple ionic steps/runs require an explicit frame parser")
+        raise UnsupportedFormatError("expected one ABACUS run with SCF iterations")
+    steps = [int(match[1]) for match in iterations]
+    if ionic_step is None:
+        if len(set(steps)) != 1:
+            raise UnsupportedFormatError("multiple ionic steps require explicit ionic_step")
+        section = text
+        energies = re.findall(r"!FINAL_ETOT_IS\s+(\S+)\s+eV", section)
+    else:
+        if (isinstance(ionic_step, (bool, np.bool_))
+                or not isinstance(ionic_step, (int, np.integer)) or ionic_step < 1):
+            raise ValueError("ionic_step must be a positive integer")
+        selected = [idx for idx, step in enumerate(steps) if step == ionic_step]
+        if not selected:
+            raise ValueError(f"ionic step {ionic_step} has no SCF iterations")
+        first, last = selected[0], selected[-1]
+        if last - first + 1 != len(selected):
+            raise UnsupportedFormatError("ionic step appears more than once in the log")
+        end = iterations[last + 1].start() if last + 1 < len(iterations) else len(text)
+        section = text[iterations[first].start():end]
+        energies = re.findall(r"#TOTAL ENERGY#\s+(\S+)\s+eV", section)
+        iterations = iterations[first:last + 1]
+    if len(energies) > 1 or section.count("#SCF IS CONVERGED#") > 1:
+        raise UnsupportedFormatError("ambiguous SCF convergence record")
     commits = re.findall(r"^\s*Commit:\s+(\S+)", text, re.M)
-    return {"version": versions[0], "commit": commits[0] if commits else None,
-            "converged": "#SCF IS CONVERGED#" in text,
-            "iterations": int(iterations[-1][1]),
-            "energy_ev": float(_floats(finals)[0]) if finals else None,
-            "source": str(path)}
+    result = {"version": versions[0], "commit": commits[0] if commits else None,
+              "converged": "#SCF IS CONVERGED#" in section,
+              "iterations": int(iterations[-1][2]),
+              "energy_ev": float(_floats(energies)[0]) if energies else None,
+              "source": str(path)}
+    if ionic_step is not None:
+        result["ionic_step"] = int(ionic_step)
+    return result

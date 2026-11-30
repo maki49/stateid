@@ -139,10 +139,13 @@ $$
 | 投影、检查与分解根表示 | [`analyze_tda_exciton`](../src/stateid/symmetry/exciton.py) | 式 (8)–(9)，验证轨道 sewings 的相位关系及 q=0 根的普通群关系 |
 | 数值 irrep 分解与标准命名 | [`decompose_characters`](../src/stateid/symmetry/tables.py)、[`irrep_labels`](../src/stateid/symmetry/labels.py) | 式 (9)，依操作和 character 对齐名称 |
 | 从同次 ABACUS 输出组装分析 | [`analyze_abacus_exciton`](../src/stateid/exciton_workflow.py) | 连接原生振幅、轨道窗口、几何、重叠矩阵，验证式 (10) |
+| 读取同一求解帧的 KS 与 TDA 数据 | [`read_abacus_tda_calculation`](../src/stateid/io/abacus_calculation.py) | 为式 (2)–(4) 提供同帧的轨道、度量与全局 ph 映射 |
 
 ## 8. 运行分析
 
-命令需要 `stateid[symmetry]`，如需标准空间群标签可安装 `stateid[labels]`。准备一个 `exciton.json`，其中 `run_directory` 指向含 `STRU` 和 `OUT.<suffix>` 的静态 `ks-lr` 计算根目录。目录相对 JSON 文件解析。
+命令需要 `stateid[symmetry]`，如需标准空间群标签可安装 `stateid[labels]`。准备一个 `exciton.json`，其中 `run_directory` 指向含 `STRU` 和 `OUT.<suffix>` 的 `ks-lr` 计算根目录。目录相对 JSON 文件解析。
+
+静态计算省略 `step`。固定晶胞的激发态弛豫须指定零基 `step`。例如 `step=0` 读取经过 SCF 收敛的第 1 帧，要求 `STRU1`、`g1` WFC、`srg1_nao.csr` 和原生 `_step0` LR 文件齐全。共享读取器核对结构步号、同帧重叠矩阵中的原子坐标以及 WFC 文件名和可用的头部步号。对称性分析需要同一原子顺序的 AO 标签。
 
 ```json
 {
@@ -253,4 +256,4 @@ OPENBLAS_NUM_THREADS=1 .venv/bin/python -m stateid.exciton_workflow /path/to/02-
 
 03 的配置只需将 `roots` 改成 `[[1], [2]]`，并将 `labels` 改成 `"local"`。这会分开报告两个已劈裂的根，在严格 $C_1$ 下用唯一的局部 irrep ID 表示 $A$。配置文件内的相对 `run_directory` 以 JSON 所在目录为基准。省略 `-o` 时报告写入标准输出。指定完整的简并根组，例如 `[[1, 2]]`，可以检验单根可能不满足的闭合条件。
 
-重算应在新目录复制核对过的 `04_3A2_at_ES_*/STRU`，沿用原 DDH 参数和完整带窗，改成 `calculation scf`、`esolver_type ks-lr`、`cal_force 0`。同次求解开启 `out_wfc_lcao 1`、`out_hsr 1 12`、`out_mul 1`、`out_stru 1`、`out_wfc_lr 1`，并核对 `out_wfc_lr` 确实落盘。单 rank 可省略 JSON 中的进程布局。若使用多 rank，须取得当次运行的实际 `distribution`。KS 单点与 LR 分开重算会存在轨道规范不一致的风险，应保存 LR 求解使用的同一套 WFC。当前一行命令读取静态 `ks-lr` 输出。
+重算应在新目录复制核对过的 `04_3A2_at_ES_*/STRU`，沿用原 DDH 参数和完整带窗，改成 `calculation scf`、`esolver_type ks-lr`、`cal_force 0`。同次求解开启 `out_wfc_lcao 1`、`out_hsr 1 12`、`out_mul 1`、`out_stru 1`、`out_wfc_lr 1`，并核对 `out_wfc_lr` 确实落盘。单 rank 可省略 JSON 中的进程布局。若使用多 rank，须取得当次运行的实际 `distribution`。KS 单点与 LR 分开重算会存在轨道规范不一致的风险，应保存 LR 求解使用的同一套 WFC。

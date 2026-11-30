@@ -46,6 +46,8 @@ class RealSpaceMatrix:
     lattice_constant_angstrom: float | None = None
     source: str = ""
     representation: str = "real_space"  # or gamma_folded: contains only X(Gamma)
+    fractional_positions: np.ndarray | None = None  # optional writer metadata
+    species: tuple[str, ...] | None = None
 
     def __post_init__(self):
         r = np.asarray(self.translations)

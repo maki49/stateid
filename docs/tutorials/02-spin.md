@@ -30,7 +30,7 @@ assert abs(determinant_s2(c[:, :1], c[:, 1:]) - 1) < 1e-12   # 破缺对称行�
 `determinant_s2` 不接收部分占据权重、不做整数占据猜测、不适用于 SOC spinor。
 对 KS 轨道的这个诊断作用于辅助行列式，不能替代真实多电子自旋信息。
 
-## TDA 还缺什么
+## TDA 激发态
 
 对明确的正交行列式/CSF 展开 $|\Psi\rangle=\sum_I X_I|\Phi_I\rangle$，
 
@@ -39,10 +39,10 @@ $$
 (S^2_{ph})_{IJ}=\langle\Phi_I|\hat S^2|\Phi_J\rangle.
 $$
 
-已有 `tda_s2` 只收缩用户提供的 Hermitian **绝对** S² 算符，不能传入仅激发增量
-并误称为总 S²。未来 `build_s2_ph` 需要全部已占据 alpha/beta 轨道、相关虚轨道、
-全局 ph 索引、参考行列式与费米符号约定，必要时包含自旋适配变换。
-这里的 CI 式解释须明确是采用的 TDA 状态近似，不能未经证明推广到所有 TDDFT 输出。
+`tda_s2` 可直接收缩调用者提供的 Hermitian **绝对** S² 算符。共线标量的自旋守恒
+TDA 根也可用 `tda_singles_s2` 从原始轨道与相干振幅计算，无需构造稠密
+`S²_ph`。公式和 ABACUS 分析命令见[激发态自旋诊断](../excited-state-spin.md)。
+结果属于与 TDA 根对应的单激发行列式展开。
 
 完整 LR 的常见归一化是 X†X−Y†Y=1；这个不定度量不等于普通概率权重。
 目前 `lr_s2` 拒绝计算，后续应选定并文档化激发态响应密度/自旋期望值的定义与推导，

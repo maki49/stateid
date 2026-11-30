@@ -34,7 +34,7 @@ establish the NV⁻ ³E assignment.**
 | LR eigenvector IO | `stateid_npz` v1: X/Y, energies, ph mapping | Native complete ABACUS LR files, MPI shard reconstruction |
 | Symmetry | S-orthonormalization, Bloch s/p/d AO maps, little groups, spgrep irreps, general character decomposition, optional IrRep labels, Γ TDA root projection | Multi-k LR, SOC/magnetic symmetry |
 | Harmonic conventions | ABACUS m order, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
-| Spin | Unrestricted-determinant ⟨S²⟩; TDA contraction with supplied S²_ph | Automatic S²_ph construction; full-LR spin response |
+| Spin | Unrestricted-determinant ⟨S²⟩ and matrix-free spin-conserving TDA root analysis | Full-LR spin response and spin-flip amplitudes |
 
 Unsupported formats and APIs explicitly raise `NotImplementedError` (or its IO
 subclass `UnsupportedFormatError`). They do not guess matrix order or continue
@@ -214,11 +214,12 @@ diagnostic of the auxiliary determinant, rather than a measurement of the exact
 interacting state. An expectation value alone does not generally prove spin
 purity.
 
-`tda_s2` contracts a supplied complete operator in an orthonormal determinant
-or CSF basis as $X^\dagger S^2_{ph}X/(X^\dagger X)$; `build_s2_ph` remains
-unimplemented. Full-LR X/Y amplitudes have response-theory normalization and
-cannot simply use an ordinary CI-vector formula. `lr_s2` explicitly refuses
-that calculation. See the [spin tutorial](docs/tutorials/02-spin.md).
+For spin-conserving TDA, `tda_singles_s2` evaluates the singles
+wavefunction directly from cross-spin orbital overlaps and coherent
+amplitudes. Run `python -m stateid.spin_workflow spin.json` on matching
+ABACUS outputs to compare each root with the reference and a target spin.
+`tda_s2` also accepts a supplied absolute operator. Full LR requires a
+separate response prescription. See the [derivation and ABACUS examples](docs/excited-state-spin.md).
 
 ## NV⁻: an illustrative future workflow
 
