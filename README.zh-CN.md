@@ -16,26 +16,28 @@
 辅助判断缺陷态、分子态及固体中局域电子态的物理身份。教程同时讲公式、适用条件
 和诊断量，而不只是文件操作。首阶段 **ABACUS-first**，数值核心与软件 IO 分离。
 
-当前为 `0.2.0`：基态轨道与 Slater 行列式可分析；新旧 ABACUS 文本 CSR、
-任意 k 点 Fourier 变换和复数多 k 波函数文本已接入。LR/TDA 已有数据模型、
-标准化交换格式、基础对称性和显式算符收缩接口，**还不能直接从完整 ABACUS LR
-计算目录自动识别激发态，也不能自动输出 NV⁻ 的 ³E 结论**。
+当前版本 `0.2.0` 提供三种读取 ABACUS 输出的 JSON 分析命令，可识别 KS 轨道
+子空间的小群不可约表示、计算零总动量 Tamm–Dancoff 近似（TDA）激子的空间特征标，
+以及诊断自旋守恒 TDA 激发态的 $\langle S^2\rangle$。TDA 工作流支持静态计算和
+固定晶胞弛豫中显式选定的离子步。[完整用法示例](#示例)
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
 | ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，共用解析器 | 二进制、追加帧、spinor 语义 |
-| ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、单次 SCF 状态/版本、Orbital、校验多 k 文件集合 | 多帧日志、隐式晶胞、磁性字段解释 |
+| ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital | 隐式晶胞、磁性字段解释 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
-| LR eigenvector IO | `stateid_npz` v1 的 X/Y、能量、ph 映射 | ABACUS 原生完整 LR 文件、MPI 分片重组 |
-| symmetry | S-正交化、Bloch s/p/d AO 变换、小群、spgrep 表示、通用分解、可选 IrRep 标签、Γ TDA 根投影 | 多 k LR、SOC/磁群 |
+| LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
+| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、对称性闭合 k 网格上的 $q=0$ TDA 激子不可约表示、可选 IrRep 标准标签 | 有限 $q$ 激子、完整 LR、SOC/磁群 |
 | 球谐约定 | ABACUS m 顺序、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
-| spin | unrestricted 行列式和自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
+| 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
 `UnsupportedFormatError`），不会猜测矩阵顺序或用虚构数据继续计算。
-当前标量幺正对称性分析已支持原胞中的非 Γ 点：从显式结构和 AO 标签构造 B(g,k)，
-筛选小群，并用可选 spgrep 后端生成参考表示。跨 k 投影也已有独立接口。
-磁群、双群、反幺正操作、自动换胞和多 k LR 根表示仍未实现；AO 旋转限 s/p/d。
+轨道工作流在显式原胞中分析一个采样 k 点，适用于标量共线自旋 LCAO 计算和 s/p/d
+轨道。激子工作流需要在空间群操作下闭合的显式 k 网格。多 k 自旋工作流要求等权、
+未约化的网格。[轨道输入](docs/tutorials/09-json-workflow.md) ·
+[TDA 输入与 MPI 布局](docs/exciton-symmetry.md#8-运行分析) ·
+[自旋输入](docs/excited-state-spin.md#7-使用方法)
 
 ## 安装和运行
 
@@ -69,6 +71,103 @@ assert not match_characters([2, -0.7, 0]).valid
 
 这里的三个数是**各类代表元的特征标或类内平均**，不是类内求和。
 数组匹配只能检查特征标相容性；完整流程应使用 `analyze_c3v`，同时检查子空间闭合和群关系。
+
+## 示例
+
+前两个示例使用标准不可约表示标签，请运行 `python -m pip install -e '.[labels]'`
+安装可选依赖。自旋示例使用基础安装即可。按示例文件名保存 JSON，将 `run_directory`
+改为含 `OUT.<suffix>` 的 ABACUS 计算根目录。相对路径以 JSON 文件的位置为基准。
+表格展示本地 ABACUS 实算结果的舍入值，原始计算输出保存在本地。省略 `-o` 时，
+完整 JSON 报告写到标准输出。
+
+### 电子特征标：Cs₂AgInCl₆ 的 Γ 点带边
+
+保存为 `bands.json`。该算例使用复数 LCAO 文本输出（`gamma_only=0`）。
+`band_edges` 从 ABACUS 能量和占据数选取指定 k 点的最高占据和最低空态子空间。
+
+```json
+{
+  "schema_version": 1,
+  "task": "little_group",
+  "run_directory": "./cs2agincl6",
+  "suffix": "stateid",
+  "kpoint": {"fractional": [0, 0, 0]},
+  "selection": {"mode": "band_edges"},
+  "labels": {"mode": "irrep", "kpoint_name": "GM"},
+  "verify_hamiltonian": true
+}
+```
+
+```bash
+python -m stateid bands.json -o bands-report.json
+```
+
+| Γ 点子空间 | 带号 | 不可约表示 | 反演特征标 | 反演本征值 |
+|---|---|---|---:|---|
+| 价带边 | 45、46 | `GM3+`（$E_g$） | +2 | +1、+1 |
+| 导带边 | 47 | `GM1+`（$A_{1g}$） | +1 | +1 |
+
+两个带边都是偶宇称。[命令参数和所需文件](docs/tutorials/09-json-workflow.md) ·
+[Cs₂AgInCl₆ 计算说明](examples/cs2agincl6-workflow.md)
+
+### 激子特征标：LiF 的最低单重激发
+
+保存为 `exciton.json`。该 PBE/TDA 算例采用 $2\times2\times2$ k 网格，
+内层列表选中一个完整的根子空间，根号从 1 开始。`total_state` 将参考行列式的
+特征标纳入总态对称性。
+
+```json
+{
+  "run_directory": "./lif",
+  "suffix": "stateid",
+  "channel": "singlet",
+  "roots": [[1, 2, 3]],
+  "labels": "irrep",
+  "scope": "total_state"
+}
+```
+
+```bash
+python -m stateid.exciton_workflow exciton.json -o exciton-report.json
+```
+
+| 根号 | 每根能量 (eV) | 总空间不可约表示 | 反演特征标 | 反演本征值 |
+|---|---:|---|---:|---|
+| 1–3 | 8.973838 | `GM4-`（$T_{1u}$） | −3 | −1、−1、−1 |
+
+三个最低单重激发根在 $q=0$ 共同张成一个奇宇称的三维空间表示。
+[激子推导与 LiF 计算参数](docs/exciton-symmetry.md#本地-lif-多-k-实测)
+
+### 自旋污染：NV⁻ 的 TDA 激发态
+
+保存为 `spin.json`。这个七原子 Γ 点模型选取弛豫中第一个已求值构型，
+即原生文件的 `step=0`。`target_spin` 填的是 $S$，填 1 对应纯三重态的值 $S(S+1)=2$。
+
+```json
+{
+  "run_directory": "./nv7",
+  "suffix": "ABACUS",
+  "channel": "openshell",
+  "step": 0,
+  "roots": [1, 2, 3],
+  "target_spin": 1
+}
+```
+
+```bash
+python -m stateid.spin_workflow spin.json -o spin-report.json
+```
+
+参考行列式的 $M_S=1$，$\langle S^2\rangle=2.055175$，自旋平方的单位为 $\hbar^2$。
+
+| 根号 | 激发能 (eV) | $\langle S^2\rangle$ | `target_s2_excess` |
+|---|---:|---:|---:|
+| 1 | 0.647590 | 3.788460 | +1.788460 |
+| 2 | 0.906964 | 2.024334 | +0.024334 |
+| 3 | 0.906965 | 2.024334 | +0.024334 |
+
+第一根偏离纯三重态最远，说明它含有显著的高自旋成分。
+[自旋推导与 NV⁻ 实测](docs/excited-state-spin.md#开壳层-nv-七原子模型)
 
 ## Bloch 对称性与一般小群
 
@@ -194,50 +293,38 @@ UKS 中该式是辅助行列式的诊断，不是精确相互作用多电子态�
 ABACUS 输出比较各根、参考态和目标自旋。`tda_s2` 也接受显式提供的绝对算符。
 完整 LR 需要独立的响应态定义。详见[推导和 ABACUS 验证](docs/excited-state-spin.md)。
 
-## NV⁻：未来使用示意
+## NV⁻ 实测
 
-目标证据链是 ↓126 的 A1 轨道、↓127/128 的 E 子空间、LR 中 a1→e 的跃迁组分，
-再结合参考态、多电子对称性和自旋证据讨论 ³E。轨道 irrep 用小写 a1/e 表述时，
-程序仍统一返回表中的 `A1`/`E`，不自动添加自旋上标。
+七原子 NV⁻ PBE 算例校验了八个 k 点上的标量 C/S/H 分析。
+[非 Γ 点教程](docs/tutorials/08-real-abacus-nv.md) ·
+[分析脚本](examples/abacus_non_gamma.py) ·
+[回归数据](tests/fixtures/nv_non_gamma/README.md)
 
-```python
-from stateid.io import AbacusReader
-from stateid.symmetry import analyze_c3v
-
-# 示意：替换成真实文件；S 和 operations 尚需人工提供/后续适配器生成。
-reader = AbacusReader()
-down = reader.read_wavefunctions("path/to/down_gamma.txt", spin="beta")
-S = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr")  # Γ 点
-# operations: 完整六个 AO 系数变换 T(R)，需先验证 AO 顺序与旋转约定。
-# 此处假设 126/127/128 是文件中从 1 开始的 band 标签；先核对原始输出！
-a1 = analyze_c3v(down.coefficients[:, [125]], operations, S,
-                 operator_kind="coefficient")
-e = analyze_c3v(down.coefficients[:, [126, 127]], operations, S,
-                operator_kind="coefficient")
-```
-
-上面是未来真实工作流示意，`operations` 未自动生成，不是现在可直接跑的 NV⁻ 示例。
-可运行的合成示例在 `examples/c3v_minimal.py`；更完整的证据边界见
-[NV⁻ 教程](docs/tutorials/03-nv-minus.md)。
+检验更大 NV⁻ 模型弛豫端点的 $^3E$ 归属，需要同一构型上的总空间表示与独立的
+自旋证据。归档已有几何、能量和跃迁偶极，完整的根空间投影仍需补齐同次计算的
+轨道和 TDA 输出。[NV⁻ 教程](docs/tutorials/03-nv-minus.md) ·
+[端点数据核查](docs/exciton-symmetry.md#10-nv-222ddh-终点与一行命令)
 
 ## 路线图与目录
 
-1. **已完成**：数值核心、C3v、行列式自旋、Gamma/多 k 文本、新旧 CSR、通用 Fourier、数组交换。
-2. **已完成真实验证**：本地非 Γ NV PBE 同次 C/S/H/STRU/Orbital 联合检查，
-   元数据 parser、1,336 个闭合子空间和 48 个跨 k 映射；见教程08。
-3. 按真实输入继续扩展格式与更高角动量 AO 旋转。
-4. 接入 ABACUS LR 全局 ph 索引、spin block、MPI 分片、X/Y 定义；先 TDA，再完整 LR。
-5. 将真实 NV⁻ 回归扩展到激发态和一般多 k 多电子态分析；稳定数据模型后添加其他软件适配器。
+1. 扩展 ABACUS 格式覆盖和更高角动量的 AO 旋转。
+2. 扩展激发态分析，支持有限动量、完整 LR 响应和 SOC。
+3. 用完整的同构型输出验证更大 NV⁻ 模型的弛豫端点。
+4. 数据模型稳定后添加其他软件适配器。
 
 ```text
 stateid/
-├── README.md
+├── README.md / README.zh-CN.md
+├── LICENSE
 ├── pyproject.toml
 ├── src/stateid/
 │   ├── io/          # 软件适配器、数据模型、明确的格式边界
 │   ├── realspace.py # 通用稀疏 X(R) 与任意 k 点 Fourier 变换
-│   ├── symmetry/    # 表示、特征标、C3v、球谐与 ph 基础操作
-│   └── spin/        # 行列式 S²、TDA 收缩与 LR 预留 API
+│   ├── symmetry/    # 表示、C3v、球谐、AO 与 TDA 操作
+│   ├── spin/        # 行列式 S² 与 TDA 收缩
+│   ├── workflows/   # 配置驱动的 KS 小群分析
+│   ├── exciton_workflow.py
+│   └── spin_workflow.py
 ├── examples/c3v_minimal.py
 ├── tests/          # 数学不变量、错误输入、IO 格式测试
 └── docs/
@@ -254,8 +341,8 @@ stateid/
 ## ABACUS TDA 跃迁组成
 
 已支持读取阈值截断的 `trans_analysis_*_tda.dat`，保留原始权重与 spin/band 标签；
-这是跃迁组成分析，尚未实现自动 irrep/自旋归属。用法和真实 NV⁻ 根对结果见
-[跃迁组成教程](docs/tutorials/05-transitions.md)。
+该文件提供跃迁组成。计算激发态的对称性或自旋需要同一步的完整 TDA 振幅，见上面的
+[激子和自旋示例](#示例)。[跃迁组成教程](docs/tutorials/05-transitions.md)
 
 ## Γ AO 操作与 TDA 根子空间
 
@@ -270,23 +357,3 @@ stateid/
 返回根正交误差、参考相位及 C3v 闭合/群关系/character 诊断。
 不接受阈值裁剪的组成表作为完整 X，不处理 full LR X/Y 或自动推断自旋上标。
 用法与限制见[AO/TDA 教程](docs/tutorials/06-ao-tda-symmetry.md)。
-
-## 真实非 Γ 点 ABACUS 验证
-
-已在 WSL 完成 7 原子 NV⁻ PBE 单点，校验两自旋、8 个 k 点的 C/S/H/B。
-[教程08](docs/tutorials/08-real-abacus-nv.md) 包含计算配置、公式、残差和相位正反对照；
-[分析示例](examples/abacus_non_gamma.py) 可读取原始输出复现。
-106 项测试通过；β 的第 14 带为 A1，15/16 为 E（[111] 非 Γ 点），
-这是小周期模型的 KS 空间标签，不能直接替代稀释 NV 的 ³E 激发态结论。
-
-## 配置驱动的分析命令
-
-```bash
-OPENBLAS_NUM_THREADS=1 python -m stateid analysis.json -o report.json
-# editable 安装后亦可：stateid analysis.json -o report.json
-```
-
-JSON 指定 `little_group` 功能、ABACUS 计算根目录、采样 k 点、自旋以及自动带边
-或显式带子空间。报告输出 irrep、各操作 character/复本征值、误差、容差与输入 hash。
-详见 [JSON workflow 教程](docs/tutorials/09-json-workflow.md)和
-[示例配置](examples/little-group.json)（需本地计算数据）。

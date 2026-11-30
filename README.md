@@ -18,33 +18,34 @@ transition composition, and localization. Tutorials explain the equations,
 assumptions, and diagnostics as well as file handling. The initial focus is
 **ABACUS**, with numerical physics separated from software-specific IO.
 
-Version `0.2.0` supports ground-state orbital and Slater-determinant analysis,
-legacy and modern ABACUS text CSR, Fourier transforms at arbitrary k points,
-and complex multi-k wavefunction text. LR/TDA support includes a data model,
-a standardized exchange format, explicit operator contractions, and matrix-free
-C3v analysis of complete TDA root subspaces. **It does not yet automatically
-identify excited states from a complete ABACUS LR calculation directory or
-establish the NV⁻ ³E assignment.**
+Version `0.2.0` provides three JSON-driven analyses of ABACUS output. It assigns
+little-group irreps to KS orbital subspaces, computes spatial characters of
+zero-momentum Tamm–Dancoff approximation (TDA) excitons, and evaluates
+$\langle S^2\rangle$ for spin-conserving TDA roots. All three read existing
+outputs, and the TDA workflows support both static runs and explicitly selected
+steps of fixed-cell relaxations. See [Examples](#examples) for complete inputs.
 
 | Module | Implemented | Still needed |
 |---|---|---|
 | ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text | Binary, appended frames, spinor semantics |
-| ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version, Orbital AO labels, checked multi-k collection | Multi-frame logs, implicit cells, magnetic metadata interpretation |
+| ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels | Implicit cells, magnetic metadata interpretation |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
-| LR eigenvector IO | `stateid_npz` v1: X/Y, energies, ph mapping | Native complete ABACUS LR files, MPI shard reconstruction |
-| Symmetry | S-orthonormalization, Bloch s/p/d AO maps, little groups, spgrep irreps, general character decomposition, optional IrRep labels, Γ TDA root projection | Multi-k LR, SOC/magnetic symmetry |
+| LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
+| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, $q=0$ TDA exciton irreps across symmetry-closed k meshes, optional standard IrRep labels | Finite-$q$ excitons, full LR, SOC/magnetic symmetry |
 | Harmonic conventions | ABACUS m order, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
-| Spin | Unrestricted-determinant ⟨S²⟩ and matrix-free spin-conserving TDA root analysis | Full-LR spin response and spin-flip amplitudes |
+| Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
 Unsupported formats and APIs explicitly raise `NotImplementedError` (or its IO
 subclass `UnsupportedFormatError`). They do not guess matrix order or continue
 with fabricated data.
 
-Scalar unitary symmetry analysis now supports finite k in a primitive cell.
-Bloch AO construction supports s/p/d shells; geometry and AO labels are supplied
-explicitly. Optional spglib/spgrep discover geometric operations and generate
-small irreps. Magnetic/double groups, antiunitary operations, automatic cell
-conversion, and multi-k LR root analysis remain unsupported.
+The orbital workflow analyzes a sampled k point of a scalar, collinear
+LCAO calculation in an explicit primitive cell with s/p/d shells. The
+exciton workflow uses an explicit k mesh closed under the spatial group.
+The spin workflow requires an unreduced, equal-weight mesh for multi-k
+calculations. [Orbital inputs](docs/tutorials/09-json-workflow.md) ·
+[TDA inputs and MPI layout](docs/exciton-symmetry.md#8-运行分析) ·
+[Spin inputs](docs/excited-state-spin.md#7-使用方法)
 
 ## Installation and quick start
 
@@ -80,6 +81,106 @@ assert not match_characters([2, -0.7, 0]).valid
 These values are **representative characters or class averages**, rather than
 sums over each class. Character matching alone checks compatibility; use
 `analyze_c3v` to also validate subspace closure and group relations.
+
+## Examples
+
+Install the optional standard-label backend with `python -m pip install -e '.[labels]'`
+for the first two examples. The spin example uses the base installation.
+Save each JSON under the indicated filename and set `run_directory` to your
+ABACUS run containing `OUT.<suffix>`. Relative paths start at the JSON file's
+directory. The tables show rounded values from ABACUS runs archived locally.
+Omit `-o` to print the full JSON report.
+
+### Electronic characters at Γ in Cs₂AgInCl₆
+
+Save as `bands.json`. The calculation uses complex LCAO text output
+(`gamma_only=0`). `band_edges` selects the occupied and empty edges at the
+requested k point from ABACUS energies and occupations.
+
+```json
+{
+  "schema_version": 1,
+  "task": "little_group",
+  "run_directory": "./cs2agincl6",
+  "suffix": "stateid",
+  "kpoint": {"fractional": [0, 0, 0]},
+  "selection": {"mode": "band_edges"},
+  "labels": {"mode": "irrep", "kpoint_name": "GM"},
+  "verify_hamiltonian": true
+}
+```
+
+```bash
+python -m stateid bands.json -o bands-report.json
+```
+
+| Γ subspace | Band numbers | Irrep | Inversion character | Inversion eigenvalues |
+|---|---|---|---:|---|
+| Valence edge | 45, 46 | `GM3+` ($E_g$) | +2 | +1, +1 |
+| Conduction edge | 47 | `GM1+` ($A_{1g}$) | +1 | +1 |
+
+Both band edges have even parity. [CLI and file requirements](docs/tutorials/09-json-workflow.md) ·
+[Cs₂AgInCl₆ calculation notes](examples/cs2agincl6-workflow.md)
+
+### Exciton characters in LiF
+
+Save as `exciton.json`. This PBE/TDA run uses a $2\times2\times2$ mesh
+and singlet roots. The inner list selects a complete root subspace with
+one-based indices. `total_state` includes the reference determinant's character.
+
+```json
+{
+  "run_directory": "./lif",
+  "suffix": "stateid",
+  "channel": "singlet",
+  "roots": [[1, 2, 3]],
+  "labels": "irrep",
+  "scope": "total_state"
+}
+```
+
+```bash
+python -m stateid.exciton_workflow exciton.json -o exciton-report.json
+```
+
+| Roots | Energy per root (eV) | Total spatial irrep | Inversion character | Inversion eigenvalues |
+|---|---:|---|---:|---|
+| 1–3 | 8.973838 | `GM4-` ($T_{1u}$) | −3 | −1, −1, −1 |
+
+The lowest three singlet roots form one odd-parity spatial multiplet at
+$q=0$. [Exciton derivation and LiF inputs](docs/exciton-symmetry.md#本地-lif-多-k-实测)
+
+### Spin contamination in an NV⁻ TDA calculation
+
+Save as `spin.json`. This seven-atom Γ-point model uses the first evaluated
+relaxation geometry (`step=0` in the native files). `target_spin` is $S$,
+so 1 sets the triplet comparison value $S(S+1)=2$.
+
+```json
+{
+  "run_directory": "./nv7",
+  "suffix": "ABACUS",
+  "channel": "openshell",
+  "step": 0,
+  "roots": [1, 2, 3],
+  "target_spin": 1
+}
+```
+
+```bash
+python -m stateid.spin_workflow spin.json -o spin-report.json
+```
+
+The reference has $M_S=1$ and $\langle S^2\rangle=2.055175$ in units of $\hbar^2$.
+
+| Root | Energy (eV) | $\langle S^2\rangle$ | `target_s2_excess` |
+|---|---:|---:|---:|
+| 1 | 0.647590 | 3.788460 | +1.788460 |
+| 2 | 0.906964 | 2.024334 | +0.024334 |
+| 3 | 0.906965 | 2.024334 | +0.024334 |
+
+Root 1 has the largest deviation from the triplet value, indicating significant
+spin contamination in this $M_S=1$ model. [Spin derivation and NV⁻ validation](docs/excited-state-spin.md#开壳层-nv-七原子模型)
 
 ## Bloch symmetry and general little groups
 
@@ -221,32 +322,19 @@ ABACUS outputs to compare each root with the reference and a target spin.
 `tda_s2` also accepts a supplied absolute operator. Full LR requires a
 separate response prescription. See the [derivation and ABACUS examples](docs/excited-state-spin.md).
 
-## NV⁻: an illustrative future workflow
+## NV⁻ validation
 
-The intended evidence chain combines an A1 orbital at ↓126, an E subspace at
-↓127/128, a1→e LR transition components, reference-state symmetry, and spin
-evidence to assess ³E. Orbital labels a1/e are returned as `A1`/`E`; the library
-does not attach spin superscripts automatically.
+A seven-atom NV⁻ PBE calculation validates the scalar C/S/H path across eight
+k points. [Non-Γ tutorial](docs/tutorials/08-real-abacus-nv.md) ·
+[Analysis script](examples/abacus_non_gamma.py) ·
+[Regression data](tests/fixtures/nv_non_gamma/README.md)
 
-```python
-from stateid.io import AbacusReader
-from stateid.symmetry import analyze_c3v
-
-# Illustration only: supply real, matching files and verified AO operations.
-reader = AbacusReader()
-down = reader.read_wavefunctions("path/to/down_gamma.txt", spin="beta")
-S = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr")
-# operations: all six AO coefficient transformations T(R).
-# Verify that 126/127/128 are one-based file band labels before selecting columns.
-a1 = analyze_c3v(down.coefficients[:, [125]], operations, S,
-                 operator_kind="coefficient")
-e = analyze_c3v(down.coefficients[:, [126, 127]], operations, S,
-                operator_kind="coefficient")
-```
-
-This is an illustration requiring supplied `operations`, not a runnable NV⁻
-example. A runnable synthetic example is available in `examples/c3v_minimal.py`.
-See the [NV⁻ tutorial](docs/tutorials/03-nv-minus.md) for the evidence boundaries.
+Testing the $^3E$ assignment at the larger NV⁻ relaxation endpoints requires
+the total spatial representation and independent spin evidence at the same
+geometry. The archived endpoints provide geometry, energies, and transition
+dipoles. Root projection still requires the matching full orbital and TDA
+outputs. [NV⁻ tutorial](docs/tutorials/03-nv-minus.md) ·
+[Endpoint audit](docs/exciton-symmetry.md#10-nv-222ddh-终点与一行命令)
 
 ## ABACUS TDA transition composition
 
@@ -278,16 +366,10 @@ X/Y and automatic spin-multiplicity inference are unsupported. See the
 
 ## Roadmap and repository layout
 
-1. Completed: numerical core, C3v, determinant spin, Γ/multi-k text, legacy/modern
-   CSR, general Fourier transforms, array exchange, Γ s/p/d AO operations, and
-   matrix-free TDA subspace analysis.
-2. Completed: real non-Gamma NV PBE joint C/S/H/STRU/Orbital validation, metadata
-   parsers, 1,336 accepted subspaces and 48 cross-k maps; see tutorial 08.
-3. Extend format coverage and higher-angular-momentum AO rotations as real cases require.
-4. Recover native ABACUS LR global ph indices, spin blocks, MPI shards, and X/Y
-   conventions, starting with TDA.
-5. Extend real NV⁻ regressions to excited states and general multi-k many-electron analysis;
-   introduce other backends as the data model stabilizes.
+1. Extend ABACUS format coverage and AO rotations beyond s/p/d.
+2. Extend excited-state analysis to finite momentum, full LR response, and SOC.
+3. Validate the larger NV⁻ relaxation endpoints against complete matched outputs.
+4. Add other software backends as the data model stabilizes.
 
 ```text
 stateid/
@@ -298,7 +380,10 @@ stateid/
 │   ├── io/          # Backend adapters and explicit data contracts
 │   ├── realspace.py # Sparse X(R) and arbitrary-k Fourier transforms
 │   ├── symmetry/    # Representations, C3v, harmonics, AO and TDA operations
-│   └── spin/        # Determinant S², TDA contractions, LR placeholders
+│   ├── spin/        # Determinant S² and TDA contractions
+│   ├── workflows/   # Configured KS little-group analysis
+│   ├── exciton_workflow.py
+│   └── spin_workflow.py
 ├── examples/c3v_minimal.py
 ├── tests/          # Mathematical invariants, error paths, and IO fixtures
 └── docs/
@@ -317,27 +402,3 @@ should implement `OutputReader` and keep file layouts out of the physics core.
 ## License
 
 [MIT License](LICENSE), copyright © 2026 maki49.
-
-## Real non-Gamma ABACUS validation
-
-A local 7-atom NV⁻ PBE calculation now validates the complete scalar C/S/H/B path.
-See [tutorial 08](docs/tutorials/08-real-abacus-nv.md), the runnable
-[analysis example](examples/abacus_non_gamma.py), and the
-[unmodified regression data](tests/fixtures/nv_non_gamma/README.md).
-106 tests pass; this small periodic model is not a dilute NV excitation benchmark.
-
-## Run a configured analysis
-
-Analyze one sampled k point without writing a Python script:
-
-```bash
-OPENBLAS_NUM_THREADS=1 python -m stateid analysis.json -o report.json
-# After editable installation: stateid analysis.json -o report.json
-```
-
-The JSON specifies `task="little_group"`, an ABACUS run directory, a sampled
-k point, spin channel, and automatic band edges or explicit band subspaces.
-Reports include validated irreps, per-operation characters and complex spectra,
-diagnostics, tolerances, and input hashes. See the
-[JSON workflow guide](docs/tutorials/09-json-workflow.md) and
-[example configuration](examples/little-group.json) (local calculation data required).
