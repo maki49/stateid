@@ -16,11 +16,40 @@
 分析函数按字段指定的单位使用数据。轨道能量和 H 用 Ry，激发能用 eV，晶格向量用 Å。
 若原始数据的单位不同，读取器或直接构造输入的调用方须在分析前换算。
 
-轨道和激子对称性分析目前只支持一套[实球谐相位](../src/stateid/symmetry/ao.py#L46)和
-[晶胞 Bloch 规范](tutorials/07-bloch-little-group.md#1-固定坐标和-bloch-基约定)。
-Bloch 和的相位因子为 $e^{+2\pi i k\cdot R}$，其中 $R$ 是晶格平移，不含胞内原子位置。
-`AOLabel` 标明每行对应的轨道，无法指定实球谐的相位或 Bloch 和的定义。
-使用不同约定的数据前，须先确认它们与上述定义的变换关系。只调整 AO 顺序可能得到错误的特征标。
+### 基函数约定
+
+`OrbitalData` 和 `TDAData` 的 `basis_convention` 字段描述输入数据采用的约定。
+对称性分析按该约定构造 AO 变换矩阵，保留原始 C、S 和 H。AO 排列由 `AOLabel` 逐行指定。
+
+[`BasisConvention`](../src/stateid/models/basis.py#L8) 的默认值如下。
+
+```python
+from stateid.models import BasisConvention
+
+basis = BasisConvention(bloch_phase=1, bloch_ratom=0,
+                        coeff_m_negative="M_1", coeff_m_positive="1_M")
+```
+
+记 `bloch_phase` 为 $s=\pm1$，`bloch_ratom` 为 $a\in\{-1,0,1\}$。
+原子 $\alpha$ 的分数坐标为 $\tau_\alpha$，晶格平移为 $R$。
+[Bloch 和](tutorials/07-bloch-little-group.md#1-固定坐标和-bloch-基约定)中的相位因子为
+
+$$
+e^{2\pi i s k\cdot(R+a\tau_\alpha)}.
+$$
+
+`coeff_m_negative` 和 `coeff_m_positive` 分别指定负、正 $m$ 的系数对 $(u,v)$。
+`"1_M"` 表示 $(1,(-1)^m)$，`"M_1"` 表示 $((-1)^m,1)$。
+实球谐函数与复球谐函数的关系为
+
+$$
+S_\ell^m =
+\begin{cases}
+i(uY_\ell^m-vY_\ell^{-m})/\sqrt{2}, & m<0,\\
+Y_\ell^0, & m=0,\\
+(uY_\ell^m+vY_\ell^{-m})/\sqrt{2}, & m>0.
+\end{cases}
+$$
 
 ### 轨道输入
 
@@ -33,13 +62,13 @@ from stateid.models import OrbitalData
 from stateid.workflows import analyze_orbitals
 
 orbitals = OrbitalData(coefficients=C, band_numbers=band_numbers,
-                       energies_ry=None, occupations=None)
+                       energies_ry=None, occupations=None, basis_convention=basis)
 report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fractional=k,
                           overlap=S, bands=[[14], [15, 16]])
 ```
 
 `cell` 是 [`Structure`](../src/stateid/models/structure.py#L9) 对象，包含以 Å 为单位的晶格行向量、未折回原胞的原子分数坐标和各原子的类型。
-`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 [`AOLabel(atom_index, species, ell, zeta, m)`](../src/stateid/symmetry/ao.py#L16)。
+`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 [`AOLabel(atom_index, species, ell, zeta, m)`](../src/stateid/models/basis.py#L32)。
 可以保留原程序的 AO 顺序。S 和 H 的行、列须与 C 的行一一对应，原子周期像须与 `cell` 一致。
 原子下标从 0 开始，径向编号从 1 开始，m 带符号。每个 s/p/d 壳层须完整。
 
@@ -54,7 +83,7 @@ report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fraction
 ### TDA 输入
 
 [`analyze_exciton`](../src/stateid/workflows/exciton.py#L54) 和 [`analyze_tda_spin`](../src/stateid/workflows/tda_spin.py#L65)
-都接收 [`TDAData`](../src/stateid/models/data.py#L48) 对象。
+都接收 [`TDAData`](../src/stateid/models/data.py#L49) 对象。
 它包含同一几何构型下的参考态轨道、重叠矩阵、激发窗口和跃迁振幅。
 
 - `kpoints_fractional` 和 `weights` 按相同顺序给出各 k 点的分数坐标和权重。
@@ -78,7 +107,7 @@ report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fraction
 
 ### ABACUS
 
-`AbacusReader.read_orbital_inputs` 将选定 k 点和自旋通道的数据组装成 `analyze_orbitals` 的关键字参数。
+ABACUS 读取器使用上述默认约定。`AbacusReader.read_orbital_inputs` 将选定 k 点和自旋通道的数据组装成 `analyze_orbitals` 的关键字参数。
 `AbacusReader.read_tda` 从一次计算中读取参考态和激发振幅，返回 `TDAData`。
 下面分别从 SCF 和 KS-LR 计算目录读取数据。两个 TDA 分析共用同一个对象。
 
@@ -153,12 +182,15 @@ AO 对索引按 C 顺序展平。保留原始 `ionic_step`、格式类型、spin
 
 ## 任意 k 的 Fourier 与重叠矩阵检查
 
+`data.to_k(kpoints, basis_convention=basis, ao_centers=centers)` 使用[基函数约定](#基函数约定)中的 $s$ 和 $a$。
+当 $a\ne 0$ 时，须按 AO 行顺序传入形状为 `(nao, 3)` 的分数坐标 `centers`。
+
 $$
-X(k)=\sum_R e^{+2\pi i k\cdot R}X(R).
+X_{\mu\nu}(k)=\sum_R e^{2\pi i s k\cdot[R+a(\tau_\nu-\tau_\mu)]}X_{\mu\nu}(R).
 $$
 
-`data.to_k(kpoints)`：输入 `(3,)` 返回 `(nao,nao)`；输入 `(nk,3)` 返回 `(nk,nao,nao)`。
-使用倒格分数坐标，不自动加入原子中心 τ 相位、不除以 nR、不乘 k 权重。
+默认调用 `data.to_k(kpoints)` 取 $s=1$、$a=0$。输入 `(3,)` 返回 `(nao,nao)`，输入 `(nk,3)` 返回 `(nk,nao,nao)`。
+使用倒格分数坐标，不除以 nR，不乘 k 权重。
 完整 X(R) 保持稀疏，结果为稠密；大 k 网格请分批调用。
 每个 X(R) 不必 Hermitian，接口不会补齐下三角或缺失的 −R 块。
 

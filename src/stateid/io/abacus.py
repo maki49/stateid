@@ -6,12 +6,16 @@ import re
 import numpy as np
 
 from stateid._validation import metric
-from stateid.models import OrbitalData
+from stateid.models import BasisConvention, OrbitalData
 from .abacus_lr import read_abacus_tda
 from .arrays import read_lr_npz, read_overlap_npy
 from .csr import read_csr
 from .errors import UnsupportedFormatError
 from .metadata import read_structure, read_scf_log
+
+
+# The WFC columns correspond to S(k) = sum_R exp(+2 pi i k.R) S(R).
+_BASIS = BasisConvention(bloch_phase=1, bloch_ratom=0, coeff_m_negative="M_1", coeff_m_positive="1_M")
 
 
 def read_wavefunctions(path, *, format="auto", spin="unspecified"):
@@ -98,7 +102,8 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     if pos != len(lines):
         raise UnsupportedFormatError("extra data after one frame; append-mode/multiple frames are not supported")
     return OrbitalData(np.array(columns).T, np.array(energies), np.array(occupations),
-                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step)
+                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step,
+                       basis_convention=_BASIS)
 
 
 class AbacusReader:
@@ -147,7 +152,7 @@ class AbacusReader:
             return read_overlap_npy(path)
         if format == "abacus_csr":
             realspace = read_csr(path, frame=frame)
-            s = realspace.to_k([0, 0, 0] if kpoints is None else kpoints)
+            s = realspace.to_k([0, 0, 0] if kpoints is None else kpoints, basis_convention=_BASIS)
             if s.ndim == 2:
                 return metric(s, realspace.basis_size, atol)
             return np.stack([metric(sk, realspace.basis_size, atol) for sk in s])

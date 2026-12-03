@@ -22,7 +22,7 @@ $$
 这里 W 是分数坐标矩阵。只有在正交笛卡尔坐标下才能把倒空间操作直接写成
 同一个旋转 R；在倾斜晶胞中不能误用 Wk。程序保留未折回的 k'，便于审计。
 
-取 cell gauge：
+下文先使用默认的晶胞规范（cell gauge），即 `bloch_phase=1`、`bloch_ratom=0`。此时
 
 $$
 |\phi_{\alpha m,k}\rangle
@@ -68,6 +68,18 @@ $$
 **相位乘在每个源 AO 列上**，按源原子的 L 取值；不能给整个矩阵随意乘一个相位。
 Γ 点相位为 1，恢复原来的 AOOperation.matrix。
 
+对一般的[基函数约定](../io-formats.md#基函数约定)，记 `bloch_phase` 为 $s$，`bloch_ratom` 为 $a$。
+在 `build_bloch_ao_operation` 中传入 `basis_convention=basis`，从源原子 $\alpha$ 到目标原子 $\beta$ 的相位变为
+
+$$
+\exp\left\{2\pi i s\left[-k'\cdot L_{g\alpha}
++a(k\cdot\tau_\alpha-k'\cdot\tau_\beta)\right]\right\}.
+$$
+
+`op.matrix` 的目标是未折回的 $k'$。若目标轨道存储在 $k_t=k'-G$，使用 `op.matrix_at(k_t)`。
+它将目标原子 $\beta$ 对应的行乘以 $e^{2\pi i s a G\cdot\tau_\beta}$。
+小群分析取 $k_t=k$，激子分析取网格中与 $k'$ 等价的点。
+
 - `build_bloch_ao_operation` 接收分数坐标 W、t；复用既有 s/p/d AO builder。
 - `build_gamma_ao_operation` 仍接收笛卡尔 R、t，旧接口保持不变。
 - `bloch_from_ao_operation` 可缓存原子映射/角动量旋转，仅在各 k 重算相位；
@@ -105,7 +117,11 @@ D_aD_b=\omega_k(a,b)D_c,\qquad
 }
 $$
 
-所以有限代表元的矩阵不一定满足普通点群乘法。例如滑移
+当 `bloch_phase=-1` 时，平移因子中的 $k$ 换成 $-k$。单独调用 `find_little_group` 和
+`spgrep_irreps` 时，传入原始 $k$ 和 `bloch_phase=basis.bloch_phase`。
+`group.phase_kpoint` 给出查询标准表示表所用的 $s k$。
+
+有限代表元的矩阵不一定满足普通点群乘法。以默认约定为例，滑移
 $g=\{m_y|\frac12 a_x\}$ 满足 $g^2=\{I|a_x\}$，因此
 $D(g)^2=e^{-2\pi i k_x}I$。在 $k_x=1/2$ 处，滑移本征值为 ±i，
 不能强制套镜面本征值 ±1。

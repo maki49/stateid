@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from stateid.symmetry import AOLabel
+from .basis import DEFAULT_BASIS, AOLabel, BasisConvention
 from .structure import Structure
 
 
@@ -32,6 +32,7 @@ class OrbitalData:
     k_index: int | None = None  # one-based file label; not inferred from filename
     k_cartesian: np.ndarray | None = None  # Cartesian k in 2pi/lat0 units
     ionic_step: int | None = None  # one-based when the WFC header provides it
+    basis_convention: BasisConvention = DEFAULT_BASIS
 
 
 @dataclass(frozen=True)
@@ -68,3 +69,4 @@ class TDAData:
     step: int | None = None
     metadata: dict = field(default_factory=dict)
     sha256: dict[str, str] = field(default_factory=dict)
+    basis_convention: BasisConvention = DEFAULT_BASIS

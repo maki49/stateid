@@ -83,7 +83,9 @@ def analyze_exciton(calculation, *, roots, labels="local", scope="excitation_ope
 
     rotations, translations = symmetry_from_structure(
         cell.lattice_angstrom, cell.fractional_positions, cell.species_ids, symprec=symprec)
-    reference = spgrep_irreps(rotations, translations, [0, 0, 0], atol=1e-7)
+    basis = calculation.basis_convention
+    reference = spgrep_irreps(rotations, translations, [0, 0, 0],
+                              bloch_phase=basis.bloch_phase, atol=1e-7)
     group = reference.group
     permutations = kpoint_permutations(points, group, atol=group.atol)
     if not np.allclose(weights[permutations], weights, atol=1e-8, rtol=0):
@@ -96,9 +98,12 @@ def analyze_exciton(calculation, *, roots, labels="local", scope="excitation_ope
     for rotation, translation, permutation in zip(group.rotations, group.translations, permutations):
         gamma = build_bloch_ao_operation(cell.fractional_positions, cell.lattice_angstrom,
                                          cell.species, ao_labels, rotation, group.kpoint,
-                                         translation_fractional=translation, symprec=symprec)
-        bloch = [bloch_from_ao_operation(gamma.ao_operation, ao_atoms, k, rotation).matrix
-                 for k in points]
+                                         translation_fractional=translation, basis_convention=basis,
+                                         symprec=symprec)
+        bloch = []
+        for k, target in zip(points, permutation):
+            op = bloch_from_ao_operation(gamma.ao_operation, ao_atoms, k, rotation)
+            bloch.append(op.matrix_at(points[target], atol=group.atol))
 
         def sew(spin, k, bands):
             target = permutation[k]

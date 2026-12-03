@@ -1,10 +1,12 @@
-"""Software-independent sparse R-space matrices and cell-gauge Fourier sums."""
+"""Sparse R-space matrices and Bloch sums in an explicit AO convention."""
 
 from dataclasses import dataclass
 import operator
 
 import numpy as np
 from scipy.sparse import csr_matrix
+
+from stateid.models.basis import DEFAULT_BASIS
 
 
 def _vectors(value, name):
@@ -70,8 +72,11 @@ class RealSpaceMatrix:
         object.__setattr__(self, "translations", r.copy())
         object.__setattr__(self, "values", values)
 
-    def to_k(self, kpoints):
-        """X(k)=sum_R exp(+2pi i k.R) X(R), without weights or 1/nR.
+    def to_k(self, kpoints, *, basis_convention=DEFAULT_BASIS, ao_centers=None):
+        """Fourier sum of X(R) = <mu,0|X|nu,R>, without weights or 1/nR.
+
+        For an atom-position phase, supply one fractional center per AO
+        in matrix order. The extra phase uses tau_nu - tau_mu.
 
         kpoints are reciprocal FRACTIONAL coordinates. A (3,) input returns
         (nao,nao); (nk,3) returns (nk,nao,nao). Only the result is dense.
@@ -80,6 +85,14 @@ class RealSpaceMatrix:
         k = _vectors(kpoints, "kpoints")
         if self.representation == "gamma_folded" and np.any(abs(k-np.rint(k)) > 1e-10):
             raise ValueError("Gamma-folded CSR does not contain non-Gamma information")
-        phases = np.exp(2j * np.pi * (np.atleast_2d(k) @ self.translations.T))
+        wavevectors = 2j * np.pi * basis_convention.bloch_phase * np.atleast_2d(k)
+        phases = np.exp(wavevectors @ self.translations.T)
         result = np.asarray(phases @ self.values).reshape(-1, self.basis_size, self.basis_size)
+        if basis_convention.bloch_ratom:
+            centers = _vectors(ao_centers, "ao_centers")
+            if centers.shape != (self.basis_size, 3):
+                raise ValueError("ao_centers must give one fractional position per AO")
+            d = np.exp(basis_convention.bloch_ratom * (wavevectors @ centers.T))
+            result *= d.conj()[:, :, None]
+            result *= d[:, None, :]
         return result[0] if k.ndim == 1 else result

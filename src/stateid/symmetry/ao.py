@@ -1,4 +1,4 @@
-"""Explicit Gamma-point AO operations in the ABACUS real s/p/d basis.
+"""Explicit Gamma-point AO operations in a real s/p/d basis.
 
 Lattice vectors are rows; Cartesian rotations act on columns. No symmetry
 finder, k phase, spinor, or approximate-symmetry repair is implicit here.
@@ -9,17 +9,10 @@ import operator
 import numpy as np
 
 from stateid._validation import matrix, positive_tolerance
-from .harmonics import magnetic_order
+from stateid.models.basis import DEFAULT_BASIS, AOLabel, BasisConvention
+from .harmonics import _harmonic_signs, magnetic_order
 
-
-@dataclass(frozen=True)
-class AOLabel:
-    """One coefficient row: zero-based atom, signed m, one-based zeta."""
-    atom_index: int
-    species: str
-    ell: int
-    zeta: int
-    m: int
+__all__ = ["AOLabel", "AOOperation", "real_harmonic_operation", "build_gamma_ao_operation"]
 
 
 @dataclass(frozen=True)
@@ -29,6 +22,8 @@ class AOOperation:
     lattice_shifts: np.ndarray  # transformed source = target + shift @ lattice
     atom_errors: np.ndarray  # Cartesian distances, in the supplied lattice unit
     symprec: float
+    basis_convention: BasisConvention = DEFAULT_BASIS
+    ao_centers: np.ndarray | None = None  # fractional, in coefficient-row order
 
 
 def _integer(value, name, minimum=0):
@@ -54,7 +49,7 @@ def _values(points, ell):
                             np.sqrt(3)*x*y))
 
 
-def real_harmonic_operation(rotation, ell, *, atol=1e-10):
+def real_harmonic_operation(rotation, ell, *, basis_convention=DEFAULT_BASIS, atol=1e-10):
     """T for (R f)(r)=f(R^-1 r), including improper parity, for ell<=2.
 
     Independent Cartesian homogeneous polynomials implement the documented
@@ -74,11 +69,14 @@ def real_harmonic_operation(rotation, ell, *, atol=1e-10):
     # Overdetermined exact polynomial interpolation, with a fixed full-rank set.
     points = np.array([[1,0,0], [0,1,0], [0,0,1], [1,1,0],
                        [1,0,1], [0,1,1], [1,-1,1]], dtype=float)
-    return np.linalg.lstsq(_values(points, ell), _values(points @ r, ell), rcond=None)[0]
+    result = np.linalg.lstsq(_values(points, ell), _values(points @ r, ell), rcond=None)[0]
+    signs = _harmonic_signs(order, basis_convention)
+    return signs[:, None] * result * signs
 
 
 def build_gamma_ao_operation(fractional_positions, lattice_vectors, species, labels,
-                             rotation, *, translation=None, symprec=1e-6, atol=1e-10):
+                             rotation, *, translation=None, basis_convention=DEFAULT_BASIS,
+                             symprec=1e-6, atol=1e-10):
     """Build columns R|phi_nu> from explicit geometry and AO row labels.
 
     translation is Cartesian in the lattice unit, and rotation is about the
@@ -102,7 +100,7 @@ def build_gamma_ao_operation(fractional_positions, lattice_vectors, species, lab
     if len(species) != len(positions) or any(not isinstance(s, str) or not s for s in species):
         raise ValueError("species must contain one nonempty label per atom")
     r = matrix(rotation, "rotation")
-    real_harmonic_operation(r, 0, atol=atol)  # validates even for all-s shells
+    rotations = {0: real_harmonic_operation(r, 0, basis_convention=basis_convention, atol=atol)}
     r = r.real
     # A crystal operation must also preserve the periodic translation lattice.
     lattice_map = lattice @ r.T @ np.linalg.inv(lattice)
@@ -152,5 +150,9 @@ def build_gamma_ao_operation(fractional_positions, lattice_vectors, species, lab
         if target is None:
             raise ValueError("mapped atoms have different radial shells")
         order = magnetic_order(ell)
-        result[np.ix_([target[m] for m in order], [shell[m] for m in order])] = real_harmonic_operation(r, ell, atol=atol)
-    return AOOperation(result, np.array(mapping), np.array(shifts), np.array(errors), symprec)
+        if ell not in rotations:
+            rotations[ell] = real_harmonic_operation(r, ell, basis_convention=basis_convention, atol=atol)
+        result[np.ix_([target[m] for m in order], [shell[m] for m in order])] = rotations[ell]
+    centers = positions[[label.atom_index for label in labels]] if basis_convention.bloch_ratom else None
+    return AOOperation(result, np.array(mapping), np.array(shifts), np.array(errors), symprec,
+                       basis_convention, centers)

@@ -35,7 +35,7 @@ and selected steps of fixed-cell relaxations. See [Examples](#examples).
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
 | Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, $q=0$ TDA exciton irreps across symmetry-closed k meshes, optional standard IrRep labels | Finite-$q$ excitons, full LR, SOC/magnetic symmetry |
-| Harmonic conventions | ABACUS m order, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
+| Harmonic conventions | AO order from labels, configurable real harmonics and Bloch phases, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
 | Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
 Unsupported formats and APIs explicitly raise `NotImplementedError` (or its IO
@@ -247,7 +247,7 @@ Sk_checked = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr",
 orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 ```
 
-The cell gauge matches pyATB:
+The default cell gauge matches pyATB.
 
 $$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R).$$
 
@@ -398,6 +398,7 @@ stateid/
 ├── src/stateid/
 │   ├── models/      # Shared data models
 │   │   ├── __init__.py
+│   │   ├── basis.py      # AOLabel, BasisConvention
 │   │   ├── structure.py  # Structure
 │   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
 │   ├── io/          # File readers and backend adapters

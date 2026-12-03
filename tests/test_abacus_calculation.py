@@ -12,7 +12,7 @@ from numpy.testing import assert_allclose
 from stateid.exciton_workflow import analyze_abacus_exciton
 from stateid.io import AbacusReader
 from stateid.io.abacus_calculation import read_abacus_tda_calculation
-from stateid.models import LRData, Structure, TDAData
+from stateid.models import BasisConvention, LRData, Structure, TDAData
 from stateid.spin_workflow import analyze_abacus_tda_spin
 from stateid.workflows import analyze_exciton, analyze_tda_spin
 
@@ -121,6 +121,7 @@ class CalculationLoaderTests(unittest.TestCase):
         assert_allclose(result.orbitals[0][0].energies_ry, [-1, 1])
         assert_allclose(result.overlaps[0], np.eye(2))
         assert_allclose(result.data.energies_ev, [.3 * 13.605698])
+        self.assertEqual(result.to_tda_data().basis_convention, BasisConvention(1, 0, "M_1", "1_M"))
         self.assertEqual(result.occupied_counts, (1,))
         self.assertEqual(result.windows, {0: (range(0, 1), range(1, 2))})
         self.assertEqual(result.metadata["ionic_step"], 2)

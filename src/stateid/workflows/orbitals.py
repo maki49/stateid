@@ -98,10 +98,11 @@ def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
 
     w, t = symmetry_from_structure(cell.lattice_angstrom, cell.fractional_positions,
                                    cell.species_ids, symprec=symprec)
-    ref = spgrep_irreps(w, t, k)
+    basis = orbitals.basis_convention
+    ref = spgrep_irreps(w, t, k, bloch_phase=basis.bloch_phase)
     ops = [build_bloch_ao_operation(cell.fractional_positions, cell.lattice_angstrom,
                                     cell.species, ao_labels, wg, k,
-                                    translation_fractional=tg, symprec=symprec)
+                                    translation_fractional=tg, basis_convention=basis, symprec=symprec)
            for wg, tg in zip(ref.group.rotations, ref.group.translations)]
     names = None
     if labels == "c3v":
@@ -118,7 +119,8 @@ def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
         if _maxabs(hk - hk.conj().T) > hamiltonian_tol_ry:
             raise ValueError("H must be Hermitian")
         eigen = _maxabs(hk @ c - (sk @ c) * energies)
-        covariance = max(_maxabs(op.matrix.conj().T @ hk @ op.matrix - hk) for op in ops)
+        matrices = (op.matrix_at(k, atol=ref.group.atol) for op in ops)
+        covariance = max(_maxabs(b.conj().T @ hk @ b - hk) for b in matrices)
         if not (eigen <= hamiltonian_tol_ry and covariance <= hamiltonian_tol_ry):
             raise ValueError("H/C/S consistency or Hamiltonian covariance exceeds tolerance")
         checks.update(eigen_equation_maxabs_ry=eigen, hamiltonian_covariance_maxabs_ry=covariance)

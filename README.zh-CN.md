@@ -31,7 +31,7 @@ JSON 命令目前读取 ABACUS 输出。TDA 分析支持静态计算和固定晶
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
 | 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、对称性闭合 k 网格上的 $q=0$ TDA 激子不可约表示、可选 IrRep 标准标签 | 有限 $q$ 激子、完整 LR、SOC/磁群 |
-| 球谐约定 | ABACUS m 顺序、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
+| 球谐约定 | 按标签确定 AO 顺序、可配置的实球谐与 Bloch 相位、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
 | 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
@@ -229,7 +229,7 @@ Sk_checked = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr",
 orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 ```
 
-采用 pyATB 同样的 cell gauge：$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)$。
+默认采用与 pyATB 相同的 cell gauge，$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)$。
 不乘 k 权重、不除以 R 数，不假设单个 X(R) 是 Hermitian。
 多离子步文件必须显式选 `frame=0,1,...`（文件段序号，不是原始 step 标签）。
 波函数头中的 `k_cartesian` 是 **2π/lat0 单位的笛卡尔坐标**，不能直接当 kpoints；
@@ -337,6 +337,7 @@ stateid/
 ├── src/stateid/
 │   ├── models/      # 通用数据模型
 │   │   ├── __init__.py
+│   │   ├── basis.py      # AOLabel, BasisConvention
 │   │   ├── structure.py  # Structure
 │   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
 │   ├── io/          # 文件读取与软件适配器

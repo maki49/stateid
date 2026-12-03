@@ -102,13 +102,15 @@ class ExcitonTests(TestCase):
             reference_determinant_characters([[.5,0,0]], [[[sewing(1)],[empty[0]]]]*2,reference.group)
 
     def test_seitz_product_phase_uses_final_k(self):
-        group = find_little_group([np.eye(3), -np.eye(3)], [[1,0,0],[0,0,0]], [0,0,0])
-        reference = IrrepSet(group, (np.ones((2,1,1)), np.array([[[1]], [[-1]]])), 'analytic')
-        sewing_maps = [[sewing(-1j), sewing(1j)], [sewing(1), sewing(1)]]
-        blocks = [ParticleHoleBlock(k, 'alpha', 1, 1) for k in range(2)]
-        result = analyze_tda_exciton(np.ones((2,1))/np.sqrt(2), blocks, [[.25,0,0],[-.25,0,0]],
-                                     sewing_maps, sewing_maps, reference)
-        assert_allclose(result.symmetry.characters, [1,1], atol=1e-14)
+        for sign in (1, -1):
+            group = find_little_group([np.eye(3), -np.eye(3)], [[1,0,0],[0,0,0]], [0,0,0],
+                                      bloch_phase=sign)
+            reference = IrrepSet(group, (np.ones((2,1,1)), np.array([[[1]], [[-1]]])), 'analytic')
+            sewing_maps = [[sewing(-1j*sign), sewing(1j*sign)], [sewing(1), sewing(1)]]
+            blocks = [ParticleHoleBlock(k, 'alpha', 1, 1) for k in range(2)]
+            result = analyze_tda_exciton(np.ones((2,1))/np.sqrt(2), blocks, [[.25,0,0],[-.25,0,0]],
+                                         sewing_maps, sewing_maps, reference)
+            assert_allclose(result.symmetry.characters, [1,1], atol=1e-14)
 
     def test_reject_reduced_mesh_malformed_orbital_sewing_and_bad_root_norms(self):
         with self.assertRaisesRegex(ValueError,'mesh target'):

@@ -8,9 +8,8 @@ import re
 import numpy as np
 
 from stateid._validation import metric, positive_tolerance
-from stateid.models import KPointData, LRData, OrbitalData, TDAData
+from stateid.models import AOLabel, KPointData, LRData, OrbitalData, TDAData
 from stateid.realspace import k_cartesian_to_fractional
-from stateid.symmetry.ao import AOLabel
 from .abacus import read_wavefunctions
 from .abacus_lr import abacus_tda_files, read_abacus_tda
 from .ao_labels import read_ao_labels
@@ -51,6 +50,7 @@ class AbacusTDACalculation:
             occupied_counts=self.occupied_counts, windows=self.windows, ao_labels=self.ao_labels,
             unreduced=self.parameters.get("symmetry") == "-1", step=self.step,
             metadata=self.metadata, sha256=self.sha256,
+            basis_convention=self.orbitals[0][0].basis_convention,
         )
 
     @property
@@ -256,14 +256,14 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     if read_hamiltonian:
         hpath = out / f"hrs{channel + 1}g1_nao.csr"
         files.append(hpath)
-        hk = read_csr(hpath).to_k(k)
+        hk = read_csr(hpath).to_k(k, basis_convention=data.basis_convention)
     weight = float(points.weights[ik])
     if full_occupation is None:
         full_occupation = (2 if nspin == 1 else 1) * weight
     return dict(
         cell=cell.to_structure(), orbitals=data, ao_labels=labels, kpoint_fractional=k,
         kpoint_index=int(points.indices[ik]), k_weight_raw=weight, full_occupation=full_occupation,
-        overlap=sr.to_k(k), hamiltonian_ry=hk,
+        overlap=sr.to_k(k, basis_convention=data.basis_convention), hamiltonian_ry=hk,
         metadata=meta, sha256={str(path): _hash_file(path) for path in files},
     )
 
@@ -342,7 +342,8 @@ def read_abacus_tda_calculation(run_directory, *, channel, suffix="stateid", ste
         cell = replace(cell, fractional_positions=real_overlap.fractional_positions)
     if real_overlap.basis_size != nao:
         raise ValueError("WFC and S(R) dimensions differ")
-    overlaps = np.stack([metric(value, nao) for value in real_overlap.to_k(kpoints.fractional)])
+    sk = real_overlap.to_k(kpoints.fractional, basis_convention=orbitals[0][0].basis_convention)
+    overlaps = np.stack([metric(value, nao) for value in sk])
     identity = np.eye(nband)
     norm_error = max(float(np.max(np.abs(orbital.coefficients.conj().T @ overlap
                                          @ orbital.coefficients - identity)))
