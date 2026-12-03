@@ -191,6 +191,11 @@ s 和 p 轨道的反演特征标分别为 +1 和 −1。单重激发态的反演
 [FHI-aims 示例](tests/fixtures/aims_h2/README.md) 使用仓库随附的能带输出，每个 H 原子的基组包含 1s、2p 和 3d 轨道。
 成键态和反键态的反演特征标分别为 +1 和 −1。
 
+### Si 在 3×3×3 网格上的带边态
+
+运行 `python examples/aims_si_k333.py`，分析金刚石结构 Si 的四个对称不等价 k 点。
+[FHI-aims 数据与示例](tests/fixtures/aims_si_k333/README.md) 说明如何在 (1/3, 1/3, 0) 用重叠矩阵检验 Bloch 相位。
+
 ## Bloch 对称性与一般小群
 
 可选后端按需安装：

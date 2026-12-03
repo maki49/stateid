@@ -1,5 +1,6 @@
-"""Gamma-point H2 band output from FHI-aims 261112."""
+"""H2 and Si band output from FHI-aims 261112."""
 
+from dataclasses import replace
 import importlib.util
 from pathlib import Path
 import shutil
@@ -12,10 +13,11 @@ from numpy.testing import assert_allclose
 from stateid.io.aims import AimsReader
 from stateid.io.errors import UnsupportedFormatError
 from stateid.models import BasisConvention, OrbitalData, Structure
-from stateid.symmetry import AOLabel
+from stateid.symmetry import AOLabel, build_bloch_ao_operation
 from stateid.workflows import analyze_orbitals
 
 FIXTURE = Path(__file__).parent / "fixtures" / "aims_h2"
+SI = Path(__file__).parent / "fixtures" / "aims_si_k333"
 HAS_SYMMETRY = all(importlib.util.find_spec(p) for p in ("spgrep", "spglib"))
 
 
@@ -88,3 +90,47 @@ class AimsTests(unittest.TestCase):
                 path.write_text(path.read_text().replace(old, new, 1))
                 with self.assertRaises(error):
                     AimsReader().read_orbital_inputs(run)
+
+    def test_si_bloch_phase(self):
+        inputs = AimsReader().read_orbital_inputs(SI, band_segment=2, k_index=1)
+        cell = inputs["cell"]
+        k = inputs["kpoint_fractional"]
+        assert_allclose(k, [1/3, 1/3, 0], atol=5e-9, rtol=0)
+        orbitals = inputs["orbitals"]
+        s = inputs["overlap"]
+        c = orbitals.coefficients
+        self.assertEqual(c.shape, (28, 25))
+        assert_allclose(c.conj().T @ s @ c, np.eye(25), atol=5e-8, rtol=0)
+        # This operation takes atom 2 to the image of atom 1 in cell (1, 0, 0).
+        w = [[1, 1, 1], [0, 0, -1], [-1, 0, 0]]
+        basis = orbitals.basis_convention
+        for sign in (1, -1):
+            op = build_bloch_ao_operation(
+                cell.fractional_positions, cell.lattice_angstrom, cell.species, inputs["ao_labels"],
+                w, k, translation_fractional=[.25, .25, .25], basis_convention=replace(basis, bloch_phase=sign))
+            t = op.matrix_at(k)
+            error = np.max(np.abs(t.conj().T @ s @ t - s))
+            if sign == basis.bloch_phase:
+                self.assertLess(error, 3e-8)
+            else:
+                self.assertGreater(error, 1)
+
+    @unittest.skipUnless(HAS_SYMMETRY, "optional symmetry dependencies")
+    def test_si_k333(self):
+        points = [
+            (1, 1, [0, 0, 0], 48, [12, 13, 14], [15, 16, 17]),
+            (1, 2, [1, 0, 0], 6, [13, 14], [15]),
+            (2, 1, [1, 1, 0], 8, [13, 14], [15]),
+            (2, 2, [-1, 1, 0], 4, [14], [15]),
+        ]
+        for segment, index, address, order, valence, conduction in points:
+            with self.subTest(segment=segment, index=index):
+                inputs = AimsReader().read_orbital_inputs(SI, band_segment=segment, k_index=index)
+                report = analyze_orbitals(**inputs)
+                assert_allclose(report["kpoint_fractional"], np.array(address)/3, atol=5e-9, rtol=0)
+                self.assertEqual(report["little_group_order"], order)
+                self.assertEqual([s["band_numbers"] for s in report["subspaces"]], [valence, conduction])
+                self.assertLess(report["checks"]["raw_normalization_maxabs"], 1e-7)
+                for space in report["subspaces"]:
+                    self.assertEqual(sum(space["irreps"].values()), 1)
+                    self.assertLess(space["group_error"], 1e-7)

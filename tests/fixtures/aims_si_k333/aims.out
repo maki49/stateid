@@ -1,0 +1,17 @@
+  aims_uuid : B39716B8-92DA-4B78-A2EB-CB58AA661591
+  FHI-aims version      : 261112
+  Commit number         : d4c19eaba
+  k_grid 3 3 3
+  output band 0 0 0 0.3333333333333333 0 0 2
+  output band 0.3333333333333333 0.3333333333333333 0 -0.3333333333333333 0.3333333333333333 0 2
+  | Number of spin channels           :        1
+  Non-relativistic treatment of kinetic energy.
+  Defaulting to use time-reversal symmetry for k-point grid.
+  | Number of Kohn-Sham states (occupied + empty):       25
+  | k-points reduced from:       27 to       14
+  | Number of k-points                             :        14
+  | Number of basis functions in a single unit cell              :        28
+  Self-consistency cycle converged.
+  | For reference only, the value of 1 Hartree used in FHI-aims is :             27.211384500 eV
+          Leaving FHI-aims.
+          Have a nice day.

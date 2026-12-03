@@ -141,13 +141,14 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 不同径向函数可以有相同的主量子数 $n$ 和角量子数 $\ell$。
 两个实球谐系数对都取 `"1_M"`。例如，按 $m=-1,0,1$ 排列的 p 轨道分别正比于 $y,z,-x$。
 读取器核对 `aims.out`、`geometry.in_plot_band`、系数文件和重叠矩阵文件的运行标识。
-能量相对于化学势，以 Ry 表示。详见 [H₂ 输入与输出](../tests/fixtures/aims_h2/README.md)。
+能量相对于化学势，以 Ry 表示。参见 [H₂ 的 Γ 点](../tests/fixtures/aims_h2/README.md)
+和 [Si 的 3×3×3 网格](../tests/fixtures/aims_si_k333/README.md)。
 
 ```python
 from stateid.io.aims import AimsReader
 from stateid.workflows import analyze_orbitals
 
-inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_h2/spd")
+inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_si_k333", band_segment=2, k_index=1)
 report = analyze_orbitals(**inputs)
 ```
 

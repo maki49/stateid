@@ -208,6 +208,12 @@ band files for a basis of 1s, 2p and 3d orbitals on each H atom.
 The bonding state has an inversion character of +1 and the
 antibonding state has an inversion character of −1.
 
+### Band edges of Si on a 3×3×3 mesh
+
+Run `python examples/aims_si_k333.py` to analyze the four symmetry-inequivalent
+k points of diamond Si. The [FHI-aims data and example](tests/fixtures/aims_si_k333/README.md)
+show how the Bloch phase enters the overlap check at (1/3, 1/3, 0).
+
 ## Bloch symmetry and general little groups
 
 Optional backends are installed separately:
