@@ -1,4 +1,4 @@
-"""Read a configured ABACUS run and write an orbital symmetry report."""
+"""Run an orbital symmetry analysis from a JSON configuration and write the report."""
 
 import argparse
 import hashlib

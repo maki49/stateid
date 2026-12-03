@@ -13,13 +13,20 @@
 
 已有轨道系数或激发振幅时，可以[用 NumPy 数组构造 `stateid.models` 中的数据对象](../examples/generic_workflows.py)，
 直接调用 `stateid.workflows` 中的分析函数。分析函数不依赖读取器，返回可序列化为 JSON 的字典。
-从计算输出构造相同的输入时，由 `stateid.io` 中的读取器核对计算步，统一单位、AO 基和 Bloch 相位。
-本节源码路径相对 stateid 0.2.0 的 `src/stateid/`。
+分析函数按字段指定的单位使用数据。轨道能量和 H 用 Ry，激发能用 eV，晶格向量用 Å。
+若原始数据的单位不同，读取器或直接构造输入的调用方须在分析前换算。
+
+轨道和激子对称性分析目前只支持一套[实球谐相位](../src/stateid/symmetry/ao.py#L46)和
+[晶胞 Bloch 规范](tutorials/07-bloch-little-group.md#1-固定坐标和-bloch-基约定)。
+Bloch 和的相位因子为 $e^{+2\pi i k\cdot R}$，其中 $R$ 是晶格平移，不含胞内原子位置。
+`AOLabel` 标明每行对应的轨道，无法指定实球谐的相位或 Bloch 和的定义。
+使用不同约定的数据前，须先确认它们与上述定义的变换关系。只调整 AO 顺序可能得到错误的特征标。
 
 ### 轨道输入
 
-`OrbitalData` 保存一个 k 点、一个自旋通道的轨道。`band_numbers` 按 C 的列顺序给出互不重复的正整数标签。
-下面按能带标签指定两个子空间，一个只含第 14 带，另一个包含第 15 和 16 带。（`models/data.py:19–34`，`workflows/orbitals.py:19–46`）
+[`OrbitalData`](../src/stateid/models/data.py#L20) 保存一个 k 点、一个自旋通道的轨道。
+`band_numbers` 按 C 的列顺序给出互不重复的正整数标签。
+下面按能带标签指定两个子空间，一个只含第 14 带，另一个包含第 15 和 16 带。
 
 ```python
 from stateid.models import OrbitalData
@@ -31,30 +38,24 @@ report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fraction
                           overlap=S, bands=[[14], [15, 16]])
 ```
 
-`cell` 是 `Structure` 对象，包含以 Å 为单位的晶格行向量、未折回原胞的原子分数坐标和各原子的类型。
-`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 `AOLabel(atom_index, species, ell, zeta, m)`，
-S 和 H 的行、列也遵循这一顺序。
+`cell` 是 [`Structure`](../src/stateid/models/structure.py#L9) 对象，包含以 Å 为单位的晶格行向量、未折回原胞的原子分数坐标和各原子的类型。
+`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 [`AOLabel(atom_index, species, ell, zeta, m)`](../src/stateid/symmetry/ao.py#L16)。
+可以保留原程序的 AO 顺序。S 和 H 的行、列须与 C 的行一一对应，原子周期像须与 `cell` 一致。
 原子下标从 0 开始，径向编号从 1 开始，m 带符号。每个 s/p/d 壳层须完整。
-C、S 和 H 须采用相同的原子周期像和晶胞 Bloch 规范。若实球谐相位不同，须同步变换这三个矩阵。
-（`models/structure.py:8–20`，`symmetry/ao.py:14–21`，`symmetry/ao.py:130–156`）
 
 | 选带方式 | 所需数据 |
 |---|---|
 | 指定 `bands` | 按 `band_numbers` 查找各组轨道。`energies_ry` 和 `occupations` 可为 `None`。 |
 | 省略 `bands` | 用 `energies_ry`、`occupations` 和 `full_occupation` 选择该 k 点的价带顶和导带底。满占值须与占据数采用同一权重约定。 |
 
-两种方式都检查度量、子空间闭合性和群关系。若提供 `hamiltonian_ry`，还须提供 `energies_ry`，
-以便检查本征方程和 H 的协变性。（`workflows/orbitals.py:65–130`）
-
-`AbacusReader.read_wavefunctions` 从单个波函数文件读取 `OrbitalData`。从计算目录读取时，
-`AbacusReader.read_orbital_inputs` 返回可直接传给 `analyze_orbitals(**inputs)` 的参数字典，
-并根据自旋通道数和 k 点权重给出默认满占值。传入的 `k_index` 是 `KPointData` 中的空间 k 点编号。
-自旋极化计算中，`inputs["orbitals"].k_index` 保留波函数文件中计入自旋通道的全局编号。（`io/abacus_calculation.py:222–268`）
+[`analyze_orbitals`](../src/stateid/workflows/orbitals.py#L35) 对两种选带方式都检查度量、子空间闭合性和群关系。
+若提供 `hamiltonian_ry`，还须提供 `energies_ry`，以便检查本征方程和 H 的协变性。
 
 ### TDA 输入
 
-激子对称性和自旋分析可以共用 `AbacusReader.read_tda` 返回的 `TDAData` 对象。
-直接构造 `TDAData` 时，参考态和激发振幅须对应同一几何构型。（`models/data.py:37–70`，`io/abacus.py:107–126`）
+[`analyze_exciton`](../src/stateid/workflows/exciton.py#L54) 和 [`analyze_tda_spin`](../src/stateid/workflows/tda_spin.py#L65)
+都接收 [`TDAData`](../src/stateid/models/data.py#L48) 对象。
+它包含同一几何构型下的参考态轨道、重叠矩阵、激发窗口和跃迁振幅。
 
 - `kpoints_fractional` 和 `weights` 按相同顺序给出各 k 点的分数坐标和权重。
   `orbital_coefficients[spin][k]` 的形状为 `(nao, nband)`，`overlaps` 的形状为 `(nk, nao, nao)`。
@@ -63,18 +64,44 @@ C、S 和 H 须采用相同的原子周期像和晶胞 Bloch 规范。若实球�
   Python `range` 分别指定参与激发的连续占据列和空态列。
 - `tda.data` 是 `LRData` 对象。`transitions` 的每行用从 0 开始的下标 `(k, spin_h, i, spin_p, a)`
   标识 `x` 同一行的跃迁。例如，`[0, 0, 0, 0, 1]` 表示第一个 k 点上从第 1 列到第 2 列的跃迁。
-  `transitions` 和 `x` 可同步重排行。每个 k 点的激发窗口内只允许自旋守恒跃迁，每个跃迁须恰好出现一次。`y` 须为 `None`。
-  （`workflows/_tda.py:11–110`）
+  若调整跃迁顺序，须同步调整 `transitions` 和 `x` 的行序。两个工作流都[检查跃迁表](../src/stateid/workflows/_tda.py#L11)。
+  每个 k 点的激发窗口内只允许自旋守恒跃迁，每个跃迁须恰好出现一次。`y` 须为 `None`。
 
 激发根从 1 开始编号。对称性分析按子空间分组，自旋分析逐根计算。
 
 | 调用 | 分析对象和附加条件 |
 |---|---|
-| `analyze_exciton(tda, roots=[[1, 2]])` | 将前两根作为一个子空间分析。需要晶胞、AO 标签和对称性闭合的 k 网格。选用 `scope="total_state"` 时计入参考行列式的相位。（`workflows/exciton.py:54–138`） |
-| `analyze_tda_spin(tda, roots=[1, 2])` | 分别计算前两根的 ⟨S²⟩。可省略晶胞和 AO 标签。多 k 点时须提供等权、未约化的网格，并设置 `unreduced=True`。（`workflows/tda_spin.py:65–104`） |
+| `analyze_exciton(tda, roots=[[1, 2]])` | 将前两根作为一个子空间分析。需要晶胞、AO 标签和对称性闭合的 k 网格。选用 `scope="total_state"` 时计入参考行列式的相位。 |
+| `analyze_tda_spin(tda, roots=[1, 2])` | 分别计算前两根的 ⟨S²⟩。可省略晶胞和 AO 标签。多 k 点时须提供等权、未约化的网格，并设置 `unreduced=True`。 |
+
+## 从计算目录读取数据
+
+### ABACUS
+
+`AbacusReader.read_orbital_inputs` 将选定 k 点和自旋通道的数据组装成 `analyze_orbitals` 的关键字参数。
+`AbacusReader.read_tda` 从一次计算中读取参考态和激发振幅，返回 `TDAData`。
+下面分别从 SCF 和 KS-LR 计算目录读取数据。两个 TDA 分析共用同一个对象。
+
+```python
+from stateid.io import AbacusReader
+from stateid.workflows import analyze_orbitals, analyze_exciton, analyze_tda_spin
+
+reader = AbacusReader()
+inputs = reader.read_orbital_inputs("path/to/scf", k_index=1, spin="beta")
+bands = analyze_orbitals(**inputs, bands=[[14], [15, 16]], labels="c3v")
+
+tda = reader.read_tda("path/to/ks-lr", channel="singlet")
+exciton = analyze_exciton(tda, roots=[[1, 2, 3]])
+spin = analyze_tda_spin(tda, roots=[1, 2, 3])
+```
+
+[`read_orbital_inputs`](../src/stateid/io/abacus_calculation.py#L191) 根据自旋通道数和 k 点权重给出默认满占值。传入的 `k_index` 是
+`KPointData` 中的空间 k 点编号。自旋极化计算中，`inputs["orbitals"].k_index` 保留波函数文件中
+计入自旋通道的全局编号。
 
 ## Γ 与复数 k 点波函数：共用一个解析器
 
+`AbacusReader.read_wavefunctions` 从单个波函数文件读取一个 `OrbitalData` 对象。
 `read_wavefunctions(path, format="auto", spin="beta")` 根据文件头识别
 `wfc_nao_write2file` 和 `wfc_nao_write2file_complex` 写出的单帧文本。
 `format="gamma_text"` 只接受 `gamma_only` 实数格式。

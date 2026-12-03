@@ -16,10 +16,13 @@
 辅助判断缺陷态、分子态及固体中局域电子态的物理身份。教程同时讲公式、适用条件
 和诊断量，而不只是文件操作。首阶段 **ABACUS-first**，数值核心与软件 IO 分离。
 
-当前版本 `0.2.0` 提供三种读取 ABACUS 输出的 JSON 分析命令，可识别 KS 轨道
-子空间的小群不可约表示、计算零总动量 Tamm–Dancoff 近似（TDA）激子的空间特征标，
-以及诊断自旋守恒 TDA 激发态的 $\langle S^2\rangle$。TDA 工作流支持静态计算和
-固定晶胞弛豫中显式选定的离子步。[完整用法示例](#示例)
+当前版本 `0.2.0` 可识别 KS 轨道子空间的小群不可约表示，计算零总动量
+Tamm–Dancoff 近似（TDA）激子的空间特征标，以及自旋守恒 TDA 激发态的 $\langle S^2\rangle$。
+
+三种分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
+即可调用 [Python 接口](docs/io-formats.md#python-api)。
+JSON 命令目前读取 ABACUS 输出。TDA 分析支持静态计算和固定晶胞弛豫中显式选定的离子步。
+[完整用法示例](#示例)
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
@@ -72,43 +75,12 @@ assert not match_characters([2, -0.7, 0]).valid
 这里的三个数是**各类代表元的特征标或类内平均**，不是类内求和。
 数组匹配只能检查特征标相容性；完整流程应使用 `analyze_c3v`，同时检查子空间闭合和群关系。
 
-## 从数组分析波函数
-
-Python 接口接受其他程序提供的 NumPy 数组。通用数据模型定义在 `stateid.models`。
-KS 小群分析直接接收 `OrbitalData`、`Structure`、AO 标签、分数 k 坐标和重叠矩阵。
-激子对称性和自旋分析共用 `TDAData`。
-原有 JSON 命令继续读取 ABACUS 输出。
-
-[通用工作流示例](examples/generic_workflows.py) 用一个三斜晶胞计算 s、p 轨道和单重激发态的
-反演特征标及激发态的自旋期望值。安装对称性依赖后可直接运行。
-
-```bash
-python -m pip install -e '.[symmetry]'
-python examples/generic_workflows.py
-```
-
-对于 ABACUS 数据，可以先读取一次，再按需选择能带或激发根。
-
-```python
-from stateid.io import AbacusReader
-from stateid.workflows import analyze_orbitals, analyze_exciton, analyze_tda_spin
-
-reader = AbacusReader()
-inputs = reader.read_orbital_inputs("path/to/scf", k_index=1, spin="beta")
-bands = analyze_orbitals(**inputs, bands=[[14], [15, 16]], labels="c3v")
-
-tda = reader.read_tda("path/to/ks-lr", channel="singlet")
-exciton = analyze_exciton(tda, roots=[[1, 2, 3]])
-spin = analyze_tda_spin(tda, roots=[1, 2, 3])
-```
-
-其他程序的读取器需按[接口约定](docs/io-formats.md#python-api)转换单位、AO 基和 Bloch 相位。
-
 ## 示例
 
-前两个示例使用标准不可约表示标签，请运行 `python -m pip install -e '.[labels]'`
-安装可选依赖。自旋示例使用基础安装即可。按示例文件名保存 JSON，将 `run_directory`
-改为含 `OUT.<suffix>` 的 ABACUS 计算根目录。相对路径以 JSON 文件的位置为基准。
+前三个示例用 JSON 文件配置分析任务，读取 ABACUS 输出。前两个示例使用标准不可约表示标签，
+请运行 `python -m pip install -e '.[labels]'` 安装可选依赖。NV⁻ 示例使用基础安装即可。
+按示例文件名保存 JSON，将 `run_directory` 改为含 `OUT.<suffix>` 的 ABACUS 计算根目录。
+相对路径以 JSON 文件的位置为基准。
 表格展示本地 ABACUS 实算结果的舍入值，原始计算输出保存在本地。省略 `-o` 时，
 完整 JSON 报告写到标准输出。
 
@@ -200,6 +172,18 @@ python -m stateid.spin_workflow spin.json -o spin-report.json
 
 第一根偏离纯三重态最远，说明它含有显著的高自旋成分。
 [自旋推导与 NV⁻ 实测](docs/excited-state-spin.md#开壳层-nv-七原子模型)
+
+### 用 NumPy 数组计算反演特征标和自旋期望值
+
+这个 [Python 示例](examples/generic_workflows.py) 用 NumPy 数组构造三斜晶胞的 `OrbitalData` 和
+`TDAData`，调用与 JSON 命令相同的[分析函数](docs/io-formats.md#python-api)。
+
+```bash
+python -m pip install -e '.[symmetry]'
+python examples/generic_workflows.py
+```
+
+s 和 p 轨道的反演特征标分别为 +1 和 −1。单重激发态的反演特征标为 −1，⟨S²⟩ 为 0。
 
 ## Bloch 对称性与一般小群
 
