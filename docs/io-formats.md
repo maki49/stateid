@@ -130,8 +130,12 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 
 ### FHI-aims
 
-[`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 读取第一段能带路径的第一个点。
-该点必须是 Γ 点。当前支持非相对论、单自旋通道的文本输出，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
+[`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 每次读取一段能带路径上的一个 k 点。
+`band_segment` 指定第几条 `output band`，`k_index` 指定该段内的点。两者从 1 开始编号，默认值均为 1。
+读取器核对系数和重叠矩阵文件头中的路径段编号、点编号和倒格分数坐标。
+报告中的 `metadata["band_segment"]` 和 `kpoint_index` 分别记录这两个编号。
+
+当前支持非相对论、单自旋通道的文本输出，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
 读取器按系数文件的行序构造 `AOLabel`。每个径向壳层的 $m$ 从 $-\ell$ 到 $+\ell$ 依次排列。
 同一原子上具有相同 $\ell$ 的径向壳层按出现顺序从 1 开始编号，作为 `zeta`。
 不同径向函数可以有相同的主量子数 $n$ 和角量子数 $\ell$。

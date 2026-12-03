@@ -1,4 +1,4 @@
-"""FHI-aims text band output at Gamma in an s/p/d basis."""
+"""FHI-aims text band output in an s/p/d basis."""
 
 from collections import Counter
 from pathlib import Path
@@ -26,13 +26,20 @@ def _structure(text):
     return Structure(lattice, np.linalg.solve(lattice.T, positions.T).T, tuple(r[4] for r in rows[3:]))
 
 
-def _gamma_rows(text, quantity):
-    header = (rf"^# Complex {quantity} for band number\s+1, k-point number\s+1, "
+def _band_rows(text, quantity, band_segment, k_index):
+    header = (rf"^# Complex {quantity} for band number\s+(\d+), k-point number\s+(\d+), "
               r"at relative reciprocal-space coordinates: (.+)$")
     points = re.findall(header, text, re.M)
-    if len(points) != 1 or not np.array_equal(np.array(points[0].split(), float), np.zeros(3)):
-        raise UnsupportedFormatError(f"expected {quantity} at Gamma as the first point of band path 1")
-    return [line.split() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    if len(points) != 1:
+        raise UnsupportedFormatError(f"expected one FHI-aims {quantity} header")
+    segment, index, coordinates = points[0]
+    if (int(segment), int(index)) != (band_segment, k_index):
+        raise ValueError(f"unexpected band segment or k-point number in {quantity}")
+    k = np.array(coordinates.split(), float)
+    if k.shape != (3,) or not np.all(np.isfinite(k)):
+        raise ValueError(f"invalid k-point coordinates in {quantity}")
+    rows = [line.split() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    return k, rows
 
 
 def _complex_matrix(rows, shape):
@@ -72,18 +79,23 @@ def _ao_labels(rows, species):
 class AimsReader:
     """Read scalar FHI-aims band output."""
 
-    def read_orbital_inputs(self, run_directory):
-        """Return keyword arguments for analyze_orbitals at Gamma on band path 1.
+    def read_orbital_inputs(self, run_directory, *, band_segment=1, k_index=1):
+        """Return keyword arguments for analyze_orbitals at one band-path point.
 
+        Both indices start at 1. k_index counts points within band_segment.
         Request output eigenvectors and output overlap_matrix. The eigenvector
         header gives energies relative to the chemical potential in eV.
         """
+        for name, value in (("band_segment", band_segment), ("k_index", k_index)):
+            if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         run = Path(run_directory)
         log = (run / "aims.out").read_text()
         geometry = (run / "geometry.in_plot_band").read_text()
-        vector_path = run / "KS_eigenvectors.band_1.kpt_1.out"
+        suffix = f"band_{band_segment}.kpt_{k_index}.out"
+        vector_path = run / f"KS_eigenvectors.{suffix}"
         vectors = vector_path.read_text()
-        overlap = (run / "KS_overlap_matrix.band_1.kpt_1.out").read_text()
+        overlap = (run / f"KS_overlap_matrix.{suffix}").read_text()
         ids = [re.findall(r"aims_uuid\s*:\s*(\S+)", text) for text in (log, geometry, vectors, overlap)]
         if len(ids[0]) != 1 or any(item != ids[0] for item in ids[1:]):
             raise ValueError("expected one matching aims_uuid in all four files")
@@ -98,8 +110,10 @@ class AimsReader:
             raise ValueError("missing or invalid FHI-aims Hartree conversion")
 
         cell = _structure(geometry)
-        rows = _gamma_rows(vectors, "Kohn-Sham eigenvectors")
-        srows = _gamma_rows(overlap, "overlap matrix")
+        k, rows = _band_rows(vectors, "Kohn-Sham eigenvectors", band_segment, k_index)
+        sk, srows = _band_rows(overlap, "overlap matrix", band_segment, k_index)
+        if not np.array_equal(k, sk):
+            raise ValueError("FHI-aims eigenvectors and overlap matrix have different k points")
         headers = [row[3:] for row in map(str.split, vectors.splitlines()) if row[:3] == ["#", "/", "\\"]]
         if len(headers) != 3 or not headers[0] or len({len(row) for row in headers}) != 1:
             raise ValueError("expected state numbers, energies and occupations")
@@ -114,10 +128,11 @@ class AimsReader:
         orbitals = OrbitalData(
             coefficients=_complex_matrix([r[6:] for r in rows], (nao, len(bands))),
             energies_ry=energies * (2 / hartree_ev), occupations=occupations,
-            band_numbers=bands, source=str(vector_path), basis_convention=_BASIS,
+            band_numbers=bands, source=str(vector_path), k_index=int(k_index), basis_convention=_BASIS,
         )
         return dict(
-            cell=cell, orbitals=orbitals, ao_labels=labels, kpoint_fractional=np.zeros(3),
+            cell=cell, orbitals=orbitals, ao_labels=labels, kpoint_fractional=k, kpoint_index=int(k_index),
             overlap=_complex_matrix(srows, (nao, nao)), full_occupation=2.,
-            metadata={"aims_uuid": ids[0][0], "energy_reference": "chemical_potential"},
+            metadata={"aims_uuid": ids[0][0], "band_segment": int(band_segment),
+                      "energy_reference": "chemical_potential"},
         )

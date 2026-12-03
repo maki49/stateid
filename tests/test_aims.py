@@ -75,7 +75,9 @@ class AimsTests(unittest.TestCase):
         cases = [
             ("geometry.in_plot_band", "7B060816", "7B060817", ValueError),
             ("aims.out", "Self-consistency cycle converged.", "", ValueError),
-            ("KS_overlap_matrix.band_1.kpt_1.out", "0.00000000", "0.50000000", UnsupportedFormatError),
+            ("KS_overlap_matrix.band_1.kpt_1.out", "0.00000000", "0.50000000", ValueError),
+            ("KS_eigenvectors.band_1.kpt_1.out", "band number        1", "band number        2", ValueError),
+            ("KS_overlap_matrix.band_1.kpt_1.out", "k-point number        1", "k-point number        2", ValueError),
             ("KS_eigenvectors.band_1.kpt_1.out", "1 s", "4 f", UnsupportedFormatError),
             ("KS_eigenvectors.band_1.kpt_1.out", "1.50163782", "nan", ValueError),
         ]
