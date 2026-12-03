@@ -185,6 +185,12 @@ python examples/generic_workflows.py
 
 s 和 p 轨道的反演特征标分别为 +1 和 −1。单重激发态的反演特征标为 −1，⟨S²⟩ 为 0。
 
+### H₂ 在 Γ 点的反演特征标
+
+安装对称性依赖后，运行 `python examples/aims_h2.py`。
+[FHI-aims 示例](tests/fixtures/aims_h2/README.md) 使用仓库随附的能带输出。
+成键态和反键态的反演特征标分别为 +1 和 −1。
+
 ## Bloch 对称性与一般小群
 
 可选后端按需安装：

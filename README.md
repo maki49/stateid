@@ -200,6 +200,13 @@ python examples/generic_workflows.py
 The s and p orbitals have inversion characters of +1 and −1, respectively.
 The singlet excitation has an inversion character of −1 and ⟨S²⟩ = 0.
 
+### Inversion characters of H₂ at Γ
+
+Run `python examples/aims_h2.py` with the symmetry dependencies installed.
+The [FHI-aims example](tests/fixtures/aims_h2/README.md) uses the supplied
+band files. The bonding state has an inversion character of +1 and the
+antibonding state has an inversion character of −1.
+
 ## Bloch symmetry and general little groups
 
 Optional backends are installed separately:

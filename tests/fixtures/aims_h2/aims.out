@@ -1,0 +1,9 @@
+  aims_uuid : 7B060816-F4AC-4DDF-A913-2CFFF0A8C535
+  FHI-aims version      : 261112
+  Commit number         : d4c19eaba
+  | Number of spin channels           :        1
+  Non-relativistic treatment of kinetic energy.
+  Self-consistency cycle converged.
+  | For reference only, the value of 1 Hartree used in FHI-aims is :             27.211384500 eV
+          Leaving FHI-aims.
+          Have a nice day.
