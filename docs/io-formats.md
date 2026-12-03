@@ -68,7 +68,7 @@ report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fraction
 ```
 
 `cell` 是 [`Structure`](../src/stateid/models/structure.py#L9) 对象，包含以 Å 为单位的晶格行向量、未折回原胞的原子分数坐标和各原子的类型。
-`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 [`AOLabel(atom_index, species, ell, zeta, m)`](../src/stateid/models/basis.py#L32)。
+`k` 是 k 点的倒格分数坐标。`labels` 按 C 的行顺序列出 [`AOLabel(atom_index, species, ell, zeta, m)`](../src/stateid/models/basis.py#L47)。
 可以保留原程序的 AO 顺序。S 和 H 的行、列须与 C 的行一一对应，原子周期像须与 `cell` 一致。
 原子下标从 0 开始，径向编号从 1 开始，m 带符号。每个 s/p/d 壳层须完整。
 

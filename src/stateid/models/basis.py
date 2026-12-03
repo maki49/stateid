@@ -6,10 +6,25 @@ from numbers import Integral
 
 @dataclass(frozen=True)
 class BasisConvention:
-    """Bloch phase exp(2 pi i bloch_phase k.(R + bloch_ratom tau)).
+    """Bloch phase and real spherical harmonic conventions.
 
-    For each sign of m, 1_M denotes the pair (1, (-1)^m) and M_1
-    denotes ((-1)^m, 1). AO labels specify the order within each shell.
+    For an atom at fractional position tau and a lattice translation R,
+    the Bloch phase is exp(2 pi i bloch_phase k · (R + bloch_ratom tau)).
+
+    For fixed l, the real spherical harmonics S_m are linear combinations
+    of the complex spherical harmonics Y_m.
+
+        m < 0    S_m = i (u Y_m - v Y_{-m}) / sqrt(2)
+        m = 0    S_0 = Y_0
+        m > 0    S_m =   (u Y_m + v Y_{-m}) / sqrt(2)
+
+    coeff_m_negative sets (u, v) for m < 0 and coeff_m_positive sets
+    (u, v) for m > 0. Each field accepts two values.
+
+        "1_M"    (u, v) = (1, (-1)^m)
+        "M_1"    (u, v) = ((-1)^m, 1)
+
+    AO labels specify the order within each shell.
     """
 
     bloch_phase: int = 1
