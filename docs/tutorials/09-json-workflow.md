@@ -138,17 +138,28 @@ KPT.info 权重可能被舍入，默认相对 occupation 容差为1e-5。若希�
 ```text
 python -m stateid CONFIG.json
 └─ cli.main：argparse、错误处理、JSON 输出
-   ├─ workflows.load_config：校验参数、解析相对路径
-   └─ workflows.run_workflow
-      └─ analyze_abacus_little_group
-         ├─ io：读取指定 C/S/几何/AO 元数据
-         ├─ select_band_edges：自动候选（或映射显式 band 标签）
-         ├─ symmetry_from_structure / spgrep_irreps / build_bloch_ao_operation
-         ├─ analyze_little_group：度量、闭合、群关系与分解
-         └─ labels：标准命名和统一报告
+   ├─ cli_config.load_config 校验参数并解析相对路径
+   └─ cli.run_workflow
+      └─ cli.analyze_abacus_little_group
+         ├─ AbacusReader.read_orbital_inputs 读取轨道、结构和重叠矩阵等参数
+         └─ workflows.analyze_orbitals
+            ├─ select_band_edges 或显式 band 标签
+            ├─ symmetry_from_structure / spgrep_irreps / build_bloch_ao_operation
+            ├─ analyze_little_group 检查度量、闭合、群关系并分解表示
+            └─ 输出逐操作诊断与不可约表示
 ```
 
-Python 用户可直接调用 `run_workflow(load_config(path))` 获得 dict，不必经过命令行。
-核心 symmetry/IO API 保持独立；已有 `abacus_non_gamma.py` 是全网格/跨 k 的专项审计，
+在 Python 中运行同一份 JSON 配置时，从 `stateid.cli` 导入配置和调度函数。
+
+```python
+from stateid.cli import load_config, run_workflow
+
+report = run_workflow(load_config("bands.json"))
+```
+
+已有轨道数组时，可[构造 OrbitalData 并提供晶胞和基组信息](../io-formats.md#python-api)，直接调用
+`stateid.workflows.analyze_orbitals`。小群的构造和表示分解由 `stateid.symmetry` 完成。
+
+已有 `abacus_non_gamma.py` 是全网格/跨 k 的专项审计，
 本地 Cs₂AgInCl₆ `analyze.py` 还包含独立 Eg 模型与 gauge 正反对照，保留用于验证。
 它们的专项检查没有被隐式塞进通用单 k workflow。

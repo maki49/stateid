@@ -9,7 +9,10 @@ import sys
 import tempfile
 import unittest
 
-from stateid.workflows import load_config, run_workflow
+from stateid.cli import load_config, run_workflow
+from stateid.io import AbacusReader
+from stateid.models import OrbitalData, Structure
+from stateid.workflows import analyze_orbitals
 
 FIXTURE = Path(__file__).parent/'fixtures/nv_non_gamma'
 HAS_SYMMETRY = all(importlib.util.find_spec(p) for p in ('spgrep','spglib'))
@@ -54,6 +57,24 @@ class WorkflowTests(unittest.TestCase):
         self.path.write_text('{"task":"little_group","task":"other"}')
         with self.assertRaisesRegex(ValueError,'duplicate'):
             load_config(self.path)
+
+    @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
+    def test_reader_and_generic_workflow_match_configured_report(self):
+        config = self.config()
+        expected = run_workflow(config)
+        inputs = AbacusReader().read_orbital_inputs(config.run_directory,k_index=1,spin='beta')
+        self.assertIsInstance(inputs['orbitals'],OrbitalData)
+        self.assertIsInstance(inputs['cell'],Structure)
+        self.assertEqual(inputs['full_occupation'],.125)
+        self.assertEqual(inputs['kpoint_index'],1)
+        self.assertEqual(inputs['orbitals'].k_index,9)  # global index in the beta WFC header
+        self.assertIn(str(config.source),expected['sha256'])
+        # A loaded block must remain usable after the run directory disappears.
+        config.run_directory.rename(self.root/'moved')
+        report = analyze_orbitals(**inputs,labels='c3v')
+        expected.pop('run_directory')
+        expected['sha256'].pop(str(config.source))
+        self.assertEqual(report,expected)
 
     @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
     def test_real_selected_k_and_spin_without_other_wfc_files(self):

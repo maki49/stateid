@@ -82,6 +82,37 @@ These values are **representative characters or class averages**, rather than
 sums over each class. Character matching alone checks compatibility; use
 `analyze_c3v` to also validate subspace closure and group relations.
 
+## Analyze arrays from another program
+
+Pass `OrbitalData`, a `Structure`, AO labels, fractional k coordinates and the
+overlap matrix directly to `analyze_orbitals`. Both TDA workflows accept `TDAData`.
+Use [the generic workflow example](examples/generic_workflows.py) to check the inversion
+characters of s and p orbitals and a singlet excitation.
+
+```bash
+python -m pip install -e '.[symmetry]'
+python examples/generic_workflows.py
+```
+
+For ABACUS calculations, the reader supplies the same inputs.
+
+```python
+from stateid.io import AbacusReader
+from stateid.workflows import analyze_orbitals, analyze_exciton, analyze_tda_spin
+
+reader = AbacusReader()
+inputs = reader.read_orbital_inputs("path/to/scf", k_index=1, spin="beta")
+bands = analyze_orbitals(**inputs, bands=[[14], [15, 16]], labels="c3v")
+
+tda = reader.read_tda("path/to/ks-lr", channel="singlet")
+exciton = analyze_exciton(tda, roots=[[1, 2, 3]])
+spin = analyze_tda_spin(tda, roots=[1, 2, 3])
+```
+
+Other readers must convert the AO basis, Bloch phases and units to the
+[common input conventions](docs/io-formats.md#python-api).
+The JSON commands continue to read ABACUS files.
+
 ## Examples
 
 Install the optional standard-label backend with `python -m pip install -e '.[labels]'`
@@ -215,7 +246,8 @@ parser for values, column indices, and row pointers. `RealSpaceMatrix` is a
 backend-neutral sparse X(R) container for S or H; it does not convert units.
 
 ```python
-from stateid.io import AbacusReader, read_csr
+from stateid.io import AbacusReader
+from stateid.io.csr import read_csr
 
 sr = read_csr("path/to/sr_nao.csr")  # Also reads legacy data-SR-sparse_SPIN0.csr
 kpoints = [[0, 0, 0], [0.25, 0, 0], [0.5, 0.25, 0]]  # Reciprocal fractional coordinates
@@ -377,11 +409,15 @@ stateid/
 ├── LICENSE
 ├── pyproject.toml
 ├── src/stateid/
-│   ├── io/          # Backend adapters and explicit data contracts
+│   ├── models/      # Shared data models
+│   │   ├── __init__.py
+│   │   ├── structure.py  # Structure
+│   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
+│   ├── io/          # File readers and backend adapters
 │   ├── realspace.py # Sparse X(R) and arbitrary-k Fourier transforms
 │   ├── symmetry/    # Representations, C3v, harmonics, AO and TDA operations
 │   ├── spin/        # Determinant S² and TDA contractions
-│   ├── workflows/   # Configured KS little-group analysis
+│   ├── workflows/   # KS, exciton and spin analyses
 │   ├── exciton_workflow.py
 │   └── spin_workflow.py
 ├── examples/c3v_minimal.py
@@ -396,8 +432,10 @@ stateid/
 Most detailed tutorials are currently in Chinese. Local ABACUS reference paths,
 commits, and conventions are recorded in
 [the convention notes](docs/abacus-conventions.md). Development has not modified
-ABACUS source or copied its C++ implementation into this project. New backends
-should implement `OutputReader` and keep file layouts out of the physics core.
+ABACUS source or copied its C++ implementation into this project. New readers can
+supply the arguments for `analyze_orbitals` or a `TDAData` instance.
+The optional `OutputReader` protocol describes
+individual file operations.
 
 ## License
 

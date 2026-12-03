@@ -54,7 +54,7 @@ STRU、步号、SCF 收敛状态及优化停止原因。
 ## AO 行标签与主动操作
 
 ```python
-from stateid.io import read_ao_labels
+from stateid.io.ao_labels import read_ao_labels
 from stateid.symmetry import build_gamma_ao_operation, analyze_c3v
 
 labels = read_ao_labels("OUT/Orbital")

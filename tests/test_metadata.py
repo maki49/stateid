@@ -5,9 +5,11 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import (read_structure, read_input_parameters, read_kpoints_info,
-                        read_scf_log, read_multik_wavefunctions, UnsupportedFormatError)
-from stateid.io.metadata import ABACUS_BOHR_TO_ANGSTROM
+from stateid.io.abacus import read_multik_wavefunctions
+from stateid.io.errors import UnsupportedFormatError
+from stateid.io.metadata import (ABACUS_BOHR_TO_ANGSTROM, read_input_parameters,
+                                 read_kpoints_info, read_scf_log, read_structure)
+from stateid.models import KPointData
 
 LATTICE = np.array([[2., 0, 0], [.3, 3, 0], [.2, .4, 4]])
 POSITIONS = np.array([[.125, .25, .5], [.5, -.25, 1.125]])
@@ -92,6 +94,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_kpoint_metadata_keeps_raw_rounded_weights(self):
         data = read_kpoints_info(self.write(self.kinfo()))
+        self.assertIsInstance(data, KPointData)
         assert_allclose(data.fractional, [[.25, 0, 0], [-.25, 0, 0]])
         self.assertAlmostEqual(data.weights.sum(), .9999)  # no implicit normalization
         for text in (self.kinfo().replace("2 -.25", "1 -.25"),

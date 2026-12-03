@@ -1,4 +1,4 @@
-"""Load one synchronized ABACUS scalar KS/TDA calculation frame."""
+"""Load scalar KS orbitals or one synchronized ABACUS KS/TDA frame."""
 
 from dataclasses import dataclass, replace
 import hashlib
@@ -8,6 +8,7 @@ import re
 import numpy as np
 
 from stateid._validation import metric, positive_tolerance
+from stateid.models import KPointData, LRData, OrbitalData, TDAData
 from stateid.realspace import k_cartesian_to_fractional
 from stateid.symmetry.ao import AOLabel
 from .abacus import read_wavefunctions
@@ -15,10 +16,9 @@ from .abacus_lr import abacus_tda_files, read_abacus_tda
 from .ao_labels import read_ao_labels
 from .csr import read_csr
 from .metadata import (
-    AbacusStructure, KPointData, read_input_parameters, read_kpoints_info,
+    AbacusStructure, read_input_parameters, read_kpoints_info,
     read_scf_log, read_structure,
 )
-from .models import LRData, OrbitalData
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,20 @@ class AbacusTDACalculation:
     sha256: dict[str, str]
     raw_normalization_maxabs: float
     step: int | None  # zero-based, None for static SCF
+    channel: str | None = None
+
+    def to_tda_data(self):
+        """Convert the selected frame without reading any files again."""
+        if self.channel is None:
+            raise ValueError("the TDA spin channel is required")
+        return TDAData(
+            data=self.data, channel=self.channel, cell=self.cell.to_structure(),
+            kpoints_fractional=self.kpoints.fractional, weights=self.kpoints.weights,
+            orbital_coefficients=self.orbital_coefficients, overlaps=self.overlaps,
+            occupied_counts=self.occupied_counts, windows=self.windows, ao_labels=self.ao_labels,
+            unreduced=self.parameters.get("symmetry") == "-1", step=self.step,
+            metadata=self.metadata, sha256=self.sha256,
+        )
 
     @property
     def orbital_coefficients(self):
@@ -174,6 +188,86 @@ def _hash_file(path):
     return digest.hexdigest()
 
 
+def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None,
+                               spin="unspecified", suffix="stateid", read_hamiltonian=False,
+                               full_occupation=None):
+    """Read the arguments for analyze_orbitals from one static LCAO run."""
+    if (k_index is None) == (k_fractional is None):
+        raise ValueError("specify exactly one of k_index and k_fractional")
+    if not isinstance(suffix, str) or not suffix or Path(suffix).name != suffix:
+        raise ValueError("suffix must be a nonempty directory suffix")
+    run = Path(run_directory).resolve()
+    out = run / f"OUT.{suffix}"
+    files = [run / "STRU", out / "STRU_FINAL", out / "running_scf.log",
+             out / "INPUT.info", out / "KPT.info", out / "Orbital", out / "srg1_nao.csr"]
+    meta = read_scf_log(out / "running_scf.log")
+    if not meta["converged"]:
+        raise ValueError("SCF did not converge")
+    inp = read_input_parameters(out / "INPUT.info")
+    if inp.get("basis_type") != "lcao" or inp.get("calculation") != "scf":
+        raise ValueError("workflow requires a single LCAO SCF calculation")
+    nspin = int(inp["nspin"])
+    if (nspin not in (1, 2) or inp.get("gamma_only") not in {"0", "false"}
+            or inp.get("lspinorb", "0") not in {"0", "false"}):
+        raise ValueError("workflow requires scalar nspin=1/2 and gamma_only=0 complex WFC")
+    if nspin == 1:
+        if spin != "unspecified":
+            raise ValueError("nspin=1 requires spin=unspecified")
+        channel = 0
+    else:
+        if spin not in {"alpha", "beta"}:
+            raise ValueError("nspin=2 requires an explicit alpha/beta spin")
+        channel = ("alpha", "beta").index(spin)
+    _, cell, _ = _cell_for_step(run, out, None)
+    points = read_kpoints_info(out / "KPT.info")
+    if k_index is not None:
+        if isinstance(k_index, bool) or not isinstance(k_index, (int, np.integer)) or k_index < 1:
+            raise ValueError("k_index must be a positive integer")
+        candidates = np.flatnonzero(points.indices == k_index)
+    else:
+        point = np.asarray(k_fractional)
+        if point.shape != (3,) or point.dtype.kind not in "iuf" or not np.all(np.isfinite(point)):
+            raise ValueError("k_fractional must be a finite real three-vector")
+        delta = points.fractional - point
+        candidates = np.flatnonzero(np.max(abs(delta - np.rint(delta)), axis=1) < 1e-7)
+    if len(candidates) != 1:
+        raise ValueError("requested k point must match exactly one sampled KPT.info row")
+    ik = int(candidates[0])
+    k = points.fractional[ik]
+    spin_suffix = f"s{channel + 1}" if nspin == 2 else ""
+    wfc_path = out / "WFC" / f"wfk{ik + 1}{spin_suffix}g1_nao.txt"
+    files.append(wfc_path)
+    data = read_wavefunctions(wfc_path, format="k_text", spin=spin)
+    actual_k = k_cartesian_to_fractional(data.k_cartesian, cell.lattice_vectors)
+    if (data.k_index != channel * len(points.indices) + ik + 1
+            or not np.allclose(actual_k, k, atol=1e-7, rtol=0)):
+        raise ValueError("WFC k index/coordinate disagrees with metadata")
+    if data.ionic_step not in (None, 1):
+        raise ValueError("WFC header does not match the SCF step")
+    labels = read_ao_labels(out / "Orbital")
+    sr = read_csr(out / "srg1_nao.csr")
+    if data.coefficients.shape[0] != len(labels) or sr.basis_size != len(labels):
+        raise ValueError("C/S/AO label dimensions differ")
+    if sr.lattice_vectors is not None and not np.allclose(
+            sr.lattice_vectors * sr.lattice_constant_angstrom, cell.lattice_angstrom,
+            atol=1e-5, rtol=0):
+        raise ValueError("CSR/STRU physical cell mismatch")
+    hk = None
+    if read_hamiltonian:
+        hpath = out / f"hrs{channel + 1}g1_nao.csr"
+        files.append(hpath)
+        hk = read_csr(hpath).to_k(k)
+    weight = float(points.weights[ik])
+    if full_occupation is None:
+        full_occupation = (2 if nspin == 1 else 1) * weight
+    return dict(
+        cell=cell.to_structure(), orbitals=data, ao_labels=labels, kpoint_fractional=k,
+        kpoint_index=int(points.indices[ik]), k_weight_raw=weight, full_occupation=full_occupation,
+        overlap=sr.to_k(k), hamiltonian_ry=hk,
+        metadata=meta, sha256={str(path): _hash_file(path) for path in files},
+    )
+
+
 def read_abacus_tda_calculation(run_directory, *, channel, suffix="stateid", step=None,
                                 atol=1e-5, occupation_tol=1e-4, distribution=None):
     """Read scalar TDA and its KS reference from one ABACUS ks-lr run.
@@ -271,4 +365,4 @@ def read_abacus_tda_calculation(run_directory, *, channel, suffix="stateid", ste
         data=data, cell=cell, kpoints=kpoints, orbitals=orbitals, overlaps=overlaps,
         occupied_counts=counts, windows=windows, ao_labels=ao_labels, parameters=parameters,
         metadata=metadata, sha256={str(path): _hash_file(path) for path in files},
-        raw_normalization_maxabs=norm_error, step=step)
+        raw_normalization_maxabs=norm_error, step=step, channel=channel)

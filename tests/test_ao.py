@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import read_ao_labels
+from stateid.io.ao_labels import read_ao_labels
 from stateid.symmetry import (AOLabel, build_gamma_ao_operation,
                               real_harmonic_operation, magnetic_order, analyze_c3v)
 

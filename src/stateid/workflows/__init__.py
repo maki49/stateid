@@ -1,12 +1,11 @@
-"""Reusable workflows: validated configuration → physical analysis report."""
-from .config import LittleGroupConfig, load_config
-from .little_group import analyze_abacus_little_group
+"""Analyze data supplied by the caller.
 
+Each workflow accepts the models and options it needs. The caller selects
+the reader and constructs the models before calling the workflow.
+"""
 
-def run_workflow(config):
-    if isinstance(config, LittleGroupConfig):
-        return analyze_abacus_little_group(config)
-    raise ValueError('unsupported workflow configuration')
+from .exciton import analyze_exciton
+from .orbitals import analyze_orbitals
+from .tda_spin import analyze_tda_spin
 
-
-__all__ = ['LittleGroupConfig','load_config','run_workflow','analyze_abacus_little_group']
+__all__ = ["analyze_orbitals", "analyze_exciton", "analyze_tda_spin"]

@@ -6,10 +6,10 @@ import re
 import numpy as np
 
 from stateid._validation import metric
+from stateid.models import OrbitalData
 from .abacus_lr import read_abacus_tda
 from .arrays import read_lr_npz, read_overlap_npy
 from .csr import read_csr
-from .models import OrbitalData
 from .errors import UnsupportedFormatError
 from .metadata import read_structure, read_scf_log
 
@@ -20,6 +20,7 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     Multi-k files prepend '(index of k points)' and three Cartesian k values
     (2pi/lat0 units); each AO coefficient is a real/imaginary pair. Common band
     metadata and coefficient handling are shared with the real Gamma reader.
+    Occupations retain the raw ABACUS occupation/weight field.
     Spin and scalar-vs-spinor setup must be established by the caller.
     """
     if format not in {"auto", "gamma_text", "k_text"}:
@@ -100,13 +101,29 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
                        np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step)
 
 
-def read_gamma_wavefunctions(path, *, spin="unspecified"):
-    """Compatibility wrapper requiring a one-frame real Gamma text file."""
-    return read_wavefunctions(path, format="gamma_text", spin=spin)
-
-
 class AbacusReader:
     """ABACUS-first adapter with explicit overlap format selection."""
+
+    def read_orbital_inputs(self, run_directory, *, k_index=None, k_fractional=None,
+                            spin="unspecified", suffix="stateid", read_hamiltonian=False,
+                            full_occupation=None):
+        """Return keyword arguments for analyze_orbitals at one k point and spin."""
+        from .abacus_calculation import read_abacus_orbital_inputs
+
+        return read_abacus_orbital_inputs(
+            run_directory, k_index=k_index, k_fractional=k_fractional, spin=spin,
+            suffix=suffix, read_hamiltonian=read_hamiltonian, full_occupation=full_occupation,
+        )
+
+    def read_tda(self, run_directory, *, channel, suffix="stateid", step=None,
+                 distribution=None, atol=1e-5, occupation_tol=1e-4):
+        """Return TDAData with the orbitals and amplitudes from one frame."""
+        from .abacus_calculation import read_abacus_tda_calculation
+
+        return read_abacus_tda_calculation(
+            run_directory, channel=channel, suffix=suffix, step=step, distribution=distribution,
+            atol=atol, occupation_tol=occupation_tol,
+        ).to_tda_data()
 
     def read_output(self, path):
         return read_scf_log(path)

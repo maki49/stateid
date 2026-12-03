@@ -10,8 +10,10 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import (read_structure, read_csr, read_wavefunctions,
-                        read_ao_labels, read_kpoints_info, read_scf_log)
+from stateid.io.abacus import read_wavefunctions
+from stateid.io.ao_labels import read_ao_labels
+from stateid.io.csr import read_csr
+from stateid.io.metadata import read_kpoints_info, read_scf_log, read_structure
 from stateid.realspace import k_cartesian_to_fractional
 from stateid.symmetry import (build_bloch_ao_operation, symmetry_from_structure,
     spgrep_irreps, analyze_little_group, c3v_labels, project_representation,

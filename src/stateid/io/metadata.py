@@ -5,6 +5,7 @@ import re
 
 import numpy as np
 
+from stateid.models import KPointData, Structure
 from .errors import UnsupportedFormatError
 
 # Match source_base/constants.h in the validated ABACUS writer, not CODATA.
@@ -40,9 +41,10 @@ class AbacusStructure:
 
     @property
     def species_ids(self):
-        """Positive type IDs for spglib; these are NOT atomic numbers."""
-        types = {s: i + 1 for i, s in enumerate(dict.fromkeys(self.species))}
-        return np.array([types[s] for s in self.species])
+        return self.to_structure().species_ids
+
+    def to_structure(self):
+        return Structure(self.lattice_angstrom, self.fractional_positions, self.species)
 
 
 def read_structure(path, *, bohr_to_angstrom=ABACUS_BOHR_TO_ANGSTROM):
@@ -120,14 +122,6 @@ def read_structure(path, *, bohr_to_angstrom=ABACUS_BOHR_TO_ANGSTROM):
         positions = np.linalg.solve(lattice.T, (positions / scale).T).T
     return AbacusStructure(float(lat0[0]), lattice, positions, tuple(species),
                            mode, tuple(fields), str(path), bohr_to_angstrom)
-
-
-@dataclass(frozen=True)
-class KPointData:
-    indices: np.ndarray  # one-based spatial k labels, BEFORE spin duplication
-    fractional: np.ndarray
-    weights: np.ndarray  # raw printed values; no normalization/occupancy inference
-    source: str
 
 
 def read_kpoints_info(path):

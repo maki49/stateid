@@ -1,9 +1,40 @@
-"""Command-line orchestration; physical calculations live in workflows."""
+"""Read a configured ABACUS run and write an orbital symmetry report."""
+
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
-from .workflows import load_config, run_workflow
+
+from .cli_config import LittleGroupConfig, load_config
+from .io import AbacusReader
+from .workflows import analyze_orbitals
+
+
+def analyze_abacus_little_group(config):
+    """Read the selected k/spin block and retain the configuration provenance."""
+    inputs = AbacusReader().read_orbital_inputs(
+        config.run_directory, suffix=config.suffix, k_index=config.k_index,
+        k_fractional=config.k_fractional, spin=config.spin,
+        full_occupation=config.full_occupation, read_hamiltonian=config.verify_hamiltonian,
+    )
+    report = analyze_orbitals(
+        **inputs, bands=config.bands if config.selection == 'bands' else None,
+        labels=config.labels, kpoint_name=config.kpoint_name,
+        atol=config.atol, symprec=config.symprec, energy_tol_ry=config.energy_tol_ry,
+        occupation_tol=config.occupation_tol, hamiltonian_tol_ry=config.hamiltonian_tol_ry,
+    )
+    report['run_directory'] = str(config.run_directory)
+    report['sha256'] = {str(config.source): hashlib.sha256(config.source.read_bytes()).hexdigest(),
+                        **report['sha256']}
+    return report
+
+
+def run_workflow(config):
+    """Run a validated command configuration."""
+    if isinstance(config, LittleGroupConfig):
+        return analyze_abacus_little_group(config)
+    raise ValueError('unsupported workflow configuration')
 
 
 def main(argv=None):

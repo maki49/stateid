@@ -72,6 +72,38 @@ assert not match_characters([2, -0.7, 0]).valid
 这里的三个数是**各类代表元的特征标或类内平均**，不是类内求和。
 数组匹配只能检查特征标相容性；完整流程应使用 `analyze_c3v`，同时检查子空间闭合和群关系。
 
+## 从数组分析波函数
+
+Python 接口接受其他程序提供的 NumPy 数组。通用数据模型定义在 `stateid.models`。
+KS 小群分析直接接收 `OrbitalData`、`Structure`、AO 标签、分数 k 坐标和重叠矩阵。
+激子对称性和自旋分析共用 `TDAData`。
+原有 JSON 命令继续读取 ABACUS 输出。
+
+[通用工作流示例](examples/generic_workflows.py) 用一个三斜晶胞计算 s、p 轨道和单重激发态的
+反演特征标及激发态的自旋期望值。安装对称性依赖后可直接运行。
+
+```bash
+python -m pip install -e '.[symmetry]'
+python examples/generic_workflows.py
+```
+
+对于 ABACUS 数据，可以先读取一次，再按需选择能带或激发根。
+
+```python
+from stateid.io import AbacusReader
+from stateid.workflows import analyze_orbitals, analyze_exciton, analyze_tda_spin
+
+reader = AbacusReader()
+inputs = reader.read_orbital_inputs("path/to/scf", k_index=1, spin="beta")
+bands = analyze_orbitals(**inputs, bands=[[14], [15, 16]], labels="c3v")
+
+tda = reader.read_tda("path/to/ks-lr", channel="singlet")
+exciton = analyze_exciton(tda, roots=[[1, 2, 3]])
+spin = analyze_tda_spin(tda, roots=[1, 2, 3])
+```
+
+其他程序的读取器需按[接口约定](docs/io-formats.md#python-api)转换单位、AO 基和 Bloch 相位。
+
 ## 示例
 
 前两个示例使用标准不可约表示标签，请运行 `python -m pip install -e '.[labels]'`
@@ -199,7 +231,8 @@ IrRep 适配器使用内部 API，因此单独隔离并固定版本。
 `RealSpaceMatrix` 是与软件无关的稀疏 X(R) 容器，可用于 S 或 H，不自动改单位。
 
 ```python
-from stateid.io import AbacusReader, read_csr
+from stateid.io import AbacusReader
+from stateid.io.csr import read_csr
 
 sr = read_csr("path/to/sr_nao.csr")  # 旧 data-SR-sparse_SPIN0.csr 也用同一接口
 kpoints = [[0, 0, 0], [0.25, 0, 0], [0.5, 0.25, 0]]  # 倒格分数坐标
@@ -318,11 +351,15 @@ stateid/
 ├── LICENSE
 ├── pyproject.toml
 ├── src/stateid/
-│   ├── io/          # 软件适配器、数据模型、明确的格式边界
+│   ├── models/      # 通用数据模型
+│   │   ├── __init__.py
+│   │   ├── structure.py  # Structure
+│   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
+│   ├── io/          # 文件读取与软件适配器
 │   ├── realspace.py # 通用稀疏 X(R) 与任意 k 点 Fourier 变换
 │   ├── symmetry/    # 表示、C3v、球谐、AO 与 TDA 操作
 │   ├── spin/        # 行列式 S² 与 TDA 收缩
-│   ├── workflows/   # 配置驱动的 KS 小群分析
+│   ├── workflows/   # KS 小群、激子对称性与自旋分析
 │   ├── exciton_workflow.py
 │   └── spin_workflow.py
 ├── examples/c3v_minimal.py
@@ -335,7 +372,7 @@ stateid/
 
 本地 ABACUS 参考路径、commit 和符号约定见[约定说明](docs/abacus-conventions.md)。
 开发没有改动 ABACUS 源码，也没有把其 C++ 实现复制进本项目。
-贡献新后端时实现 `OutputReader` 协议，不让文件布局渗入物理核心。
+新后端可按需提供 `analyze_orbitals` 的参数或 `TDAData` 对象。`OutputReader` 描述单个文件的读取接口。
 项目采用 [MIT License](LICENSE)。
 
 ## ABACUS TDA 跃迁组成
