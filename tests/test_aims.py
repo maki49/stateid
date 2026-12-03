@@ -36,22 +36,47 @@ class AimsTests(unittest.TestCase):
         # Inversion exchanges the two 1s orbitals, independent of each state's phase.
         assert_allclose(c[::-1], c * [1, -1])
 
+    def test_spd_orbitals(self):
+        inputs = AimsReader().read_orbital_inputs(FIXTURE / "spd")
+        order = [(0, 0), (1, -1), (1, 0), (1, 1), (2, -2), (2, -1), (2, 0), (2, 1), (2, 2)]
+        expected = tuple(AOLabel(atom, "H", ell, 1, m) for atom in (0, 1) for ell, m in order)
+        self.assertEqual(inputs["ao_labels"], expected)
+        c = inputs["orbitals"].coefficients
+        self.assertEqual(c.shape, (18, 9))
+        assert_allclose(c.conj().T @ inputs["overlap"] @ c, np.eye(9), atol=3e-8, rtol=0)
+        # Inversion exchanges the atoms and changes the sign of each p orbital.
+        signs = np.array([1, -1, -1, -1, 1, 1, 1, 1, 1])
+        assert_allclose(c[9:, :2], signs[:, None] * c[:9, :2] * [1, -1], atol=1e-8)
+        for shell in (c[1:4, :2], c[4:9, :2]):
+            self.assertTrue(np.all(np.max(np.abs(shell), axis=0) > 1e-3))
+
     @unittest.skipUnless(HAS_SYMMETRY, "optional symmetry dependencies")
     def test_bonding_and_antibonding_parity(self):
-        report = analyze_orbitals(**AimsReader().read_orbital_inputs(FIXTURE))
-        self.assertEqual(report["little_group_order"], 8)
-        self.assertEqual([s["band_numbers"] for s in report["subspaces"]], [[1], [2]])
-        for space, parity in zip(report["subspaces"], (1, -1)):
-            index, = space["inversion_operation_indices"]
-            self.assertAlmostEqual(space["operations"][index]["character_real"], parity)
-            self.assertLess(space["group_error"], 1e-7)
+        for run in (FIXTURE, FIXTURE / "spd"):
+            with self.subTest(run=run):
+                report = analyze_orbitals(**AimsReader().read_orbital_inputs(run))
+                self.assertEqual(report["little_group_order"], 8)
+                self.assertEqual([s["band_numbers"] for s in report["subspaces"]], [[1], [2]])
+                for space, parity in zip(report["subspaces"], (1, -1)):
+                    index, = space["inversion_operation_indices"]
+                    self.assertAlmostEqual(space["operations"][index]["character_real"], parity)
+                    self.assertLess(space["group_error"], 1e-7)
+
+    def test_invalid_spd_shells(self):
+        for old, new in (("2 p  -1", "2 p   0"), ("3 d   1", "4 d   1"), ("3 d   2", "3 d   3")):
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as temp:
+                run = shutil.copytree(FIXTURE / "spd", Path(temp) / "run")
+                path = run / "KS_eigenvectors.band_1.kpt_1.out"
+                path.write_text(path.read_text().replace(old, new, 1))
+                with self.assertRaises(ValueError):
+                    AimsReader().read_orbital_inputs(run)
 
     def test_rejects_mixed_or_unsupported_outputs(self):
         cases = [
             ("geometry.in_plot_band", "7B060816", "7B060817", ValueError),
             ("aims.out", "Self-consistency cycle converged.", "", ValueError),
             ("KS_overlap_matrix.band_1.kpt_1.out", "0.00000000", "0.50000000", UnsupportedFormatError),
-            ("KS_eigenvectors.band_1.kpt_1.out", "1 s", "2 p", UnsupportedFormatError),
+            ("KS_eigenvectors.band_1.kpt_1.out", "1 s", "4 f", UnsupportedFormatError),
             ("KS_eigenvectors.band_1.kpt_1.out", "1.50163782", "nan", ValueError),
         ]
         for filename, old, new, error in cases:

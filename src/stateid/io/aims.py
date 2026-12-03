@@ -1,5 +1,6 @@
-"""FHI-aims text band output at Gamma, with one atomic 1s orbital per atom."""
+"""FHI-aims text band output at Gamma in an s/p/d basis."""
 
+from collections import Counter
 from pathlib import Path
 import re
 
@@ -41,6 +42,33 @@ def _complex_matrix(rows, shape):
     return values[:, 0::2] + 1j * values[:, 1::2]
 
 
+def _ao_labels(rows, species):
+    """Read complete radial shells in the order of the eigenvector rows."""
+    labels = []
+    shells = Counter()
+    while len(labels) < len(rows):
+        row = rows[len(labels)]
+        if len(row) < 6 or row[2] not in ("atomic", "hydro") or row[4] not in ("s", "p", "d"):
+            raise UnsupportedFormatError("expected FHI-aims atomic or hydro s/p/d orbitals")
+        atom = int(row[1]) - 1
+        ell = "spd".index(row[4])
+        if not 0 <= atom < len(species) or int(row[3]) <= ell:
+            raise ValueError("invalid FHI-aims atom or principal quantum number")
+
+        # Different radial functions can have the same n and l in FHI-aims.
+        shells[atom, ell] += 1
+        for m in range(-ell, ell + 1):
+            index = len(labels)
+            if index >= len(rows) or len(rows[index]) < 6 or rows[index][1:5] != row[1:5]:
+                raise ValueError("incomplete FHI-aims radial shell")
+            if int(rows[index][0]) != index + 1 or int(rows[index][5]) != m:
+                raise ValueError("invalid FHI-aims basis index or magnetic quantum number")
+            labels.append(AOLabel(atom, species[atom], ell, shells[atom, ell], m))
+    if len({label.atom_index for label in labels}) != len(species):
+        raise ValueError("FHI-aims basis must cover every atom")
+    return tuple(labels)
+
+
 class AimsReader:
     """Read scalar FHI-aims band output."""
 
@@ -79,26 +107,17 @@ class AimsReader:
         energies, occupations = np.array(headers[1:], float)
         if not np.all(np.isfinite([energies, occupations])):
             raise ValueError("non-finite FHI-aims energies or occupations")
-        nao = len(cell.species)
-        if len(rows) != nao or not np.array_equal(bands, np.arange(1, len(bands) + 1)):
+        labels = _ao_labels(rows, cell.species)
+        nao = len(labels)
+        if len(bands) > nao or not np.array_equal(bands, np.arange(1, len(bands) + 1)):
             raise ValueError("inconsistent FHI-aims basis or state numbering")
-        labels = []
-        for index, row in enumerate(rows, 1):
-            if len(row) < 6 or row[2:6] != ["atomic", "1", "s", "0"]:
-                raise UnsupportedFormatError("only one atomic 1s orbital per atom is supported")
-            atom = int(row[1]) - 1
-            if int(row[0]) != index or not 0 <= atom < nao:
-                raise ValueError("invalid FHI-aims basis or atom index")
-            labels.append(AOLabel(atom, cell.species[atom], 0, 1, 0))
-        if len(set(labels)) != nao:
-            raise ValueError("duplicate 1s orbital for the same atom")
         orbitals = OrbitalData(
             coefficients=_complex_matrix([r[6:] for r in rows], (nao, len(bands))),
             energies_ry=energies * (2 / hartree_ev), occupations=occupations,
             band_numbers=bands, source=str(vector_path), basis_convention=_BASIS,
         )
         return dict(
-            cell=cell, orbitals=orbitals, ao_labels=tuple(labels), kpoint_fractional=np.zeros(3),
+            cell=cell, orbitals=orbitals, ao_labels=labels, kpoint_fractional=np.zeros(3),
             overlap=_complex_matrix(srows, (nao, nao)), full_occupation=2.,
             metadata={"aims_uuid": ids[0][0], "energy_reference": "chemical_potential"},
         )

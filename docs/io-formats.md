@@ -131,8 +131,11 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 ### FHI-aims
 
 [`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 读取第一段能带路径的第一个点。
-该点必须是 Γ 点。当前支持非相对论、单自旋通道、每个原子一个原子 1s 轨道的文本输出。
-读取器将两个实球谐系数对都设为 `"1_M"`。本例只有 Γ 点的 1s 轨道，相位因子均为 1。
+该点必须是 Γ 点。当前支持非相对论、单自旋通道的文本输出，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
+读取器按系数文件的行序构造 `AOLabel`。每个径向壳层的 $m$ 从 $-\ell$ 到 $+\ell$ 依次排列。
+同一原子上具有相同 $\ell$ 的径向壳层按出现顺序从 1 开始编号，作为 `zeta`。
+不同径向函数可以有相同的主量子数 $n$ 和角量子数 $\ell$。
+两个实球谐系数对都取 `"1_M"`。例如，按 $m=-1,0,1$ 排列的 p 轨道分别正比于 $y,z,-x$。
 读取器核对 `aims.out`、`geometry.in_plot_band`、系数文件和重叠矩阵文件的运行标识。
 能量相对于化学势，以 Ry 表示。详见 [H₂ 输入与输出](../tests/fixtures/aims_h2/README.md)。
 
@@ -140,7 +143,7 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 from stateid.io.aims import AimsReader
 from stateid.workflows import analyze_orbitals
 
-inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_h2")
+inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_h2/spd")
 report = analyze_orbitals(**inputs)
 ```
 

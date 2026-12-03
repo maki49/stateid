@@ -204,7 +204,8 @@ The singlet excitation has an inversion character of −1 and ⟨S²⟩ = 0.
 
 Run `python examples/aims_h2.py` with the symmetry dependencies installed.
 The [FHI-aims example](tests/fixtures/aims_h2/README.md) uses the supplied
-band files. The bonding state has an inversion character of +1 and the
+band files for a basis of 1s, 2p and 3d orbitals on each H atom.
+The bonding state has an inversion character of +1 and the
 antibonding state has an inversion character of −1.
 
 ## Bloch symmetry and general little groups
