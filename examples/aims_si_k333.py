@@ -14,10 +14,10 @@ def main():
     args = parser.parse_args()
 
     reader = AimsReader()
-    for segment, index in ((1, 1), (1, 2), (2, 1), (2, 2)):
-        inputs = reader.read_orbital_inputs(args.directory, band_segment=segment, k_index=index)
+    for index in (1, 6, 9, 13):
+        inputs = reader.read_orbital_inputs(args.directory, k_index=index)
         report = analyze_orbitals(**inputs)
-        print(f"k = {report['kpoint_fractional']}  little group order = {report['little_group_order']}"
+        print(f"k {index} = {report['kpoint_fractional']}  little group order = {report['little_group_order']}"
               f"  max |C†SC - I| = {report['checks']['raw_normalization_maxabs']:.2e}")
         for space in report["subspaces"]:
             print(f"  {space['name']}  bands = {space['band_numbers']}  {space['irreps']}")

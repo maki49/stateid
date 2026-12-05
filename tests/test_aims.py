@@ -1,4 +1,4 @@
-"""H2 and Si band output from FHI-aims 261112."""
+"""H2 band output and Si ELSI matrices from FHI-aims 261112."""
 
 from dataclasses import replace
 import importlib.util
@@ -41,7 +41,7 @@ atom_frac -.5 .500000005 .50000002 He
                             atol=1e-15, rtol=0)
 
     def test_orbitals_without_band_geometry(self):
-        for fixture in (FIXTURE / "spd", FIXTURE):
+        for fixture in (FIXTURE / "spd", SI):
             with self.subTest(fixture=fixture), tempfile.TemporaryDirectory() as temp:
                 run = shutil.copytree(fixture, Path(temp) / "run",
                                       ignore=shutil.ignore_patterns("geometry.in_plot_band"))
@@ -134,15 +134,22 @@ atom_frac -.5 .500000005 .50000002 He
                     AimsReader().read_orbital_inputs(run)
 
     def test_si_bloch_phase(self):
-        inputs = AimsReader().read_orbital_inputs(SI, band_segment=2, k_index=1)
+        inputs = AimsReader().read_orbital_inputs(SI, k_index=9)
         cell = inputs["cell"]
         k = inputs["kpoint_fractional"]
-        assert_allclose(k, [1/3, 1/3, 0], atol=5e-9, rtol=0)
+        assert_allclose(k, [1/3, 1/3, 0], atol=1e-15, rtol=0)
+        self.assertEqual(inputs["k_weight_raw"], .07407407)
+        self.assertEqual(inputs["metadata"]["energy_reference"], "internal_zero")
         orbitals = inputs["orbitals"]
+        self.assertEqual(orbitals.k_index, 9)
+        self.assertEqual(Path(orbitals.source).name, "C_spin_01_kpt_000009.csc")
+        assert_allclose(orbitals.energies_ry[12:15], 2*np.array([-.303909, -.303909, -.184934]))
+        assert_allclose(orbitals.occupations, [2]*14 + [0]*6)
+        assert_allclose(orbitals.band_numbers, np.arange(1, 21))
         s = inputs["overlap"]
         c = orbitals.coefficients
-        self.assertEqual(c.shape, (28, 25))
-        assert_allclose(c.conj().T @ s @ c, np.eye(25), atol=5e-8, rtol=0)
+        self.assertEqual(c.shape, (28, 20))
+        assert_allclose(c.conj().T @ s @ c, np.eye(20), atol=1e-13, rtol=0)
         # This operation takes atom 2 to the image of atom 1 in cell (1, 0, 0).
         w = [[1, 1, 1], [0, 0, -1], [-1, 0, 0]]
         basis = orbitals.basis_convention
@@ -153,26 +160,43 @@ atom_frac -.5 .500000005 .50000002 He
             t = op.matrix_at(k)
             error = np.max(np.abs(t.conj().T @ s @ t - s))
             if sign == basis.bloch_phase:
-                self.assertLess(error, 3e-8)
+                self.assertLess(error, 1e-13)
             else:
                 self.assertGreater(error, 1)
+
+    def test_invalid_elsi_inputs(self):
+        cases = [
+            ("aims.out", "k_grid 3 3 3", "k_grid 2 2 2", UnsupportedFormatError),
+            ("aims.out", "K-point:       9 at", "K-point:      99 at", ValueError),
+            ("aims.out", "Writing Kohn-Sham eigenvalues.", "", ValueError),
+            ("aims.out", "(occupied + empty):       20", "(occupied + empty):       21", ValueError),
+            ("basis-indices.out", "fn.   type", "fn.   unknown", UnsupportedFormatError),
+            ("basis-indices.out", "hydro      1   3   2  -2", "hydro      1   3   2  -1", ValueError),
+        ]
+        for filename, old, new, error in cases:
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as temp:
+                run = shutil.copytree(SI, Path(temp) / "run")
+                path = run / filename
+                path.write_text(path.read_text().replace(old, new, 1))
+                with self.assertRaises(error):
+                    AimsReader().read_orbital_inputs(run, k_index=9)
 
     @unittest.skipUnless(HAS_SYMMETRY, "optional symmetry dependencies")
     def test_si_k333(self):
         points = [
-            (1, 1, [0, 0, 0], 48, [12, 13, 14], [15, 16, 17]),
-            (1, 2, [1, 0, 0], 6, [13, 14], [15]),
-            (2, 1, [1, 1, 0], 8, [13, 14], [15]),
-            (2, 2, [-1, 1, 0], 4, [14], [15]),
+            (1, [0, 0, 0], 48, [12, 13, 14], [15, 16, 17]),
+            (6, [1, 0, 0], 6, [13, 14], [15]),
+            (9, [1, 1, 0], 8, [13, 14], [15]),
+            (13, [2, 1, 0], 4, [14], [15]),
         ]
-        for segment, index, address, order, valence, conduction in points:
-            with self.subTest(segment=segment, index=index):
-                inputs = AimsReader().read_orbital_inputs(SI, band_segment=segment, k_index=index)
+        for index, address, order, valence, conduction in points:
+            with self.subTest(index=index):
+                inputs = AimsReader().read_orbital_inputs(SI, k_index=index)
                 report = analyze_orbitals(**inputs)
                 assert_allclose(report["kpoint_fractional"], np.array(address)/3, atol=5e-9, rtol=0)
                 self.assertEqual(report["little_group_order"], order)
                 self.assertEqual([s["band_numbers"] for s in report["subspaces"]], [valence, conduction])
-                self.assertLess(report["checks"]["raw_normalization_maxabs"], 1e-7)
+                self.assertLess(report["checks"]["raw_normalization_maxabs"], 1e-13)
                 for space in report["subspaces"]:
                     self.assertEqual(sum(space["irreps"].values()), 1)
                     self.assertLess(space["group_error"], 1e-7)

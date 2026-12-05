@@ -1,4 +1,4 @@
-"""FHI-aims periodic geometry and text band output."""
+"""FHI-aims periodic geometry, ELSI SCF matrices and text band output."""
 
 from collections import Counter
 from pathlib import Path
@@ -7,6 +7,7 @@ import re
 import numpy as np
 
 from stateid.models import AOLabel, BasisConvention, OrbitalData, Structure
+from .elsi import read_elsi_csc
 from .errors import UnsupportedFormatError
 from .reader import hash_file
 
@@ -92,6 +93,63 @@ def _basis_rows(path):
     return rows
 
 
+def _scf_kpoint(log, k_index):
+    """Recover an unshifted grid point from the six decimals in aims.out."""
+    points = re.findall(rf"^\s*\| k-point:\s+{k_index} at\s+(.+?)\s*, weight:\s+(\S+)", log, re.M)
+    grids = re.findall(r"^\s*k_grid\s+(\d+)\s+(\d+)\s+(\d+)", log, re.M)
+    if len(points) != 1 or len(grids) != 1:
+        raise ValueError(f"expected one k_grid and k point {k_index} in output k_point_list")
+    printed = np.array(points[0][0].split(), float)
+    weight = float(points[0][1])
+    grid = np.array(grids[0], int)
+    if (printed.shape != (3,) or not np.all(np.isfinite(printed)) or np.any(grid < 1)
+            or not np.isfinite(weight) or weight <= 0):
+        raise ValueError("invalid FHI-aims k point, grid or weight")
+    k = np.rint(printed * grid) / grid
+    if not np.allclose(k, printed, atol=5e-7, rtol=0):
+        raise UnsupportedFormatError("expected an unshifted FHI-aims k grid")
+    return k, weight
+
+
+def _scf_states(log, k_index, k, nao):
+    """Read occupations and KS energies from the converged iteration."""
+    scf = log.partition("Self-consistency cycle converged.")[0]
+    final = scf.rpartition("Begin self-consistency iteration #")[2]
+    _, marker, table = final.rpartition("Writing Kohn-Sham eigenvalues.")
+    if not marker:
+        raise ValueError("missing final FHI-aims eigenvalue table")
+    if not re.search(r"Number of k-points\s*:\s*1\b", log):
+        pattern = rf"^\s*K-point:\s+{k_index} at\s+(.+?)\s+\(in units of recip\. lattice\)"
+        headers = list(re.finditer(pattern, table, re.M))
+        if len(headers) != 1:
+            raise ValueError(f"expected one final eigenvalue table for k point {k_index}")
+        printed = np.array(headers[0][1].split(), float)
+        if printed.shape != (3,) or not np.allclose(printed, k, atol=5e-7, rtol=0):
+            raise ValueError(f"missing or inconsistent final eigenvalues for k point {k_index}")
+        table = table[headers[0].end():]
+    lines = table.strip().splitlines()
+    if not lines or lines[0].split() != "State Occupation Eigenvalue [Ha] Eigenvalue [eV]".split():
+        raise ValueError("missing FHI-aims state header")
+    rows = []
+    for line in lines[1:]:
+        fields = line.split()
+        if not fields or not fields[0].isdigit():
+            break
+        rows.append(fields[:3])
+    n_states = len(rows)
+    # AITRANSS can increase the initial state count to the full basis size.
+    counts = re.findall(r"all\s+(\d+) available KS-states will be", log)
+    if not counts:
+        counts = re.findall(r"Number of Kohn-Sham states \(occupied \+ empty\):\s+(\d+)", log)
+    if not 0 < n_states <= nao or counts != [str(n_states)]:
+        raise ValueError("inconsistent FHI-aims KS state count")
+    states = np.array(rows, float)
+    if (states.shape != (n_states, 3) or not np.all(np.isfinite(states))
+            or not np.array_equal(states[:, 0], np.arange(1, n_states+1))):
+        raise ValueError("invalid FHI-aims KS state table")
+    return states[:, 1], 2 * states[:, 2]
+
+
 class AimsReader:
     """Read periodic FHI-aims structures and scalar KS orbitals."""
 
@@ -125,7 +183,11 @@ class AimsReader:
                          coordinate_mode=mode, source=str(path))
 
     def read_orbital_inputs(self, run_directory, *, k_index=1, band_segment=None):
-        """Read one k point on an output band. Both indices start at 1."""
+        """Read one SCF k point from ELSI files or one point on an output band.
+
+        Indices start at 1. An explicit band_segment selects text band output.
+        Without it, use the SCF grid for ELSI runs and segment 1 for band runs.
+        """
         segment = 1 if band_segment is None else band_segment
         for name, value in (("k_index", k_index), ("band_segment", segment)):
             if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
@@ -145,15 +207,39 @@ class AimsReader:
 
         cell = self.read_structure(geometry_path)
         basis_path = run / "basis-indices.out"
-        suffix = f"band_{segment}.kpt_{k_index}.out"
-        files = (run / f"KS_eigenvectors.{suffix}", run / f"KS_overlap_matrix.{suffix}")
-        if basis_path.is_file():
-            files += (basis_path,)
-        inputs = self._band_inputs(log, cell, k_index, segment, *files)
+        if band_segment is None and any(run.glob("C_spin_01_kpt_*.csc")):
+            suffix = f"spin_01_kpt_{k_index:06d}.csc"
+            files = (run / f"C_{suffix}", run / f"S_{suffix}", basis_path)
+            inputs = self._elsi_inputs(log, cell, k_index, *files)
+        else:
+            suffix = f"band_{segment}.kpt_{k_index}.out"
+            files = (run / f"KS_eigenvectors.{suffix}", run / f"KS_overlap_matrix.{suffix}")
+            if basis_path.is_file():
+                files += (basis_path,)
+            inputs = self._band_inputs(log, cell, k_index, segment, *files)
         inputs["metadata"]["aims_uuid"] = ids[0]
         return dict(cell=cell, kpoint_index=int(k_index), full_occupation=2.,
                     sha256={str(path): hash_file(path) for path in (geometry_path, log_path, *files)},
                     **inputs)
+
+    def _elsi_inputs(self, log, cell, k_index, vector_path, overlap_path, basis_path):
+        labels = _ao_labels(_basis_rows(basis_path), cell.species)
+        nao = len(labels)
+        k, weight = _scf_kpoint(log, k_index)
+        occupations, energies = _scf_states(log, k_index, k, nao)
+        coefficients = read_elsi_csc(vector_path)
+        overlap = read_elsi_csc(overlap_path)
+        if coefficients.shape != (nao, nao) or overlap.shape != (nao, nao):
+            raise ValueError("ELSI matrices and basis-indices.out have different dimensions")
+        # ELSI stores a square matrix even when FHI-aims retains fewer states.
+        n_states = len(energies)
+        orbitals = OrbitalData(
+            coefficients=coefficients[:, :n_states].toarray(), energies_ry=energies, occupations=occupations,
+            band_numbers=np.arange(1, n_states+1), source=str(vector_path), k_index=int(k_index),
+            basis_convention=_BASIS,
+        )
+        return dict(orbitals=orbitals, ao_labels=labels, kpoint_fractional=k, k_weight_raw=weight,
+                    overlap=overlap.toarray(), metadata={"energy_reference": "internal_zero"})
 
     def _band_inputs(self, log, cell, k_index, band_segment, vector_path, overlap_path, basis_path=None):
         vectors = vector_path.read_text()

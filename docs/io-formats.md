@@ -136,30 +136,47 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 对每个分量执行 $f' = f - \operatorname{nint}(f-10^{-8})$，其中半整数按 Fortran 的规则向远离零的方向取整。
 这一步决定了构造 Bloch 相位时每个原子采用的周期像。
 
-[`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 每次读取一段能带路径上的一个 k 点。
-`band_segment` 指定第几条 `output band`，`k_index` 指定该段内的点。两者从 1 开始编号，默认值均为 1。
-读取器核对系数和重叠矩阵文件头中的路径段编号、点编号和倒格分数坐标。
-报告中的 `metadata["band_segment"]` 和 `kpoint_index` 分别记录这两个编号。
-
-当前支持非相对论、单自旋通道的文本输出，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
-读取器按系数文件的行序构造 `AOLabel`。每个径向壳层的 $m$ 从 $-\ell$ 到 $+\ell$ 依次排列。
+[`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 每次读取一个 k 点。
+目录中有 `C_spin_01_kpt_*.csc` 时默认读取 ELSI 矩阵，否则读取第一段能带文本输出。
+`k_index` 从 1 开始，默认值为 1。
+当前支持非相对论、单自旋通道的计算，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
+读取器按基函数编号构造 `AOLabel`。每个径向壳层的 $m$ 从 $-\ell$ 到 $+\ell$ 依次排列。
 同一原子上具有相同 $\ell$ 的径向壳层按出现顺序从 1 开始编号，作为 `zeta`。
 不同径向函数可以有相同的主量子数 $n$ 和角量子数 $\ell$。
 两个实球谐系数对都取 `"1_M"`。例如，按 $m=-1,0,1$ 排列的 p 轨道分别正比于 $y,z,-x$。
-读取器核对 `aims.out` 和两个矩阵文件的 `aims_uuid`，
-并检查路径段编号、点编号和倒格分数坐标。AO 顺序来自系数文件。若目录中有 `output h_s_matrices`
-生成的 `basis-indices.out`，读取器还会逐行核对基函数编号、原子编号、基函数类型和量子数。
-能量相对于化学势，从 eV 换算为 Ry。
-参见 [H₂ 的 Γ 点](../tests/fixtures/aims_h2/README.md)
-和 [Si 的 3×3×3 网格](../tests/fixtures/aims_si_k333/README.md)。
+
+#### SCF 网格上的 ELSI 矩阵
+
+[`read_elsi_csc(path)`](../src/stateid/io/elsi.py) 返回 SciPy `csc_matrix`。支持小端 ELSI 170915 格式的实数和复数方阵。
+文件头包含 16 个 64 位整数，第 3、4、6 项分别为数据类型（0 实数，1 复数）、阶数和非零元数。
+后续依次为从 1 开始的 64 位列指针（省略末项）、32 位行号和双精度实数或复数。
+SCF 迭代覆盖文件时可能保留上一轮的尾部数据，读取长度以文件头为准。
+
+`k_index` 对应 `aims.out` 中的 SCF 编号。读取器从 `output h_s_matrices` 生成的 `basis-indices.out` 获取 AO 顺序，
+从 `C_spin_01_kpt_*.csc` 和 `S_spin_01_kpt_*.csc` 读取列系数和重叠矩阵。
+当前要求无偏移的 `k_grid`、`output k_point_list` 和所选 k 点的完整 KS 本征值表。
+读取器用网格尺寸还原打印到小数点后六位的 k 坐标，核对末次迭代的 k 点和 KS 态数。
+ELSI 写出方阵。若本征值表列出 $N$ 个态，读取器取系数矩阵的前 $N$ 列，逐列对应表中的占据数和 Ha 能量。
+能量乘 2 换算为 Ry，保留 FHI-aims 的内部零点。CSC 文件没有 `aims_uuid`，请保留同次计算的输入和输出。
+生成文件所需的设置见 [Si 的 3×3×3 网格](../tests/fixtures/aims_si_k333/README.md)。
 
 ```python
 from stateid.io.aims import AimsReader
 from stateid.workflows import analyze_orbitals
 
-inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_si_k333", band_segment=2, k_index=1)
+inputs = AimsReader().read_orbital_inputs("tests/fixtures/aims_si_k333", k_index=9)
 report = analyze_orbitals(**inputs)
 ```
+
+#### 能带路径上的文本矩阵
+
+`band_segment`指定第几条 `output band`，从 1 开始编号。
+显式指定该参数时，读取器使用能带文本输出，`k_index` 指定该段内的点。
+读取器核对 `aims.out` 和两个矩阵文件的 `aims_uuid`，
+并检查路径段编号、点编号和倒格分数坐标。AO 顺序来自系数文件。若目录中有 `output h_s_matrices`
+生成的 `basis-indices.out`，读取器还会逐行核对基函数编号、原子编号、基函数类型和量子数。
+能量相对于化学势，从 eV 换算为 Ry。
+参见 [H₂ 的 Γ 点](../tests/fixtures/aims_h2/README.md)。
 
 ## Γ 与复数 k 点波函数：共用一个解析器
 
