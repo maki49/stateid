@@ -1,7 +1,8 @@
-"""Bloch AO coefficient maps in the cell gauge, without an AO-position phase."""
+"""Bloch AO coefficient maps between source and target k points."""
 from dataclasses import dataclass
 import numpy as np
 from stateid._validation import matrix, positive_tolerance
+from stateid.models.basis import DEFAULT_BASIS
 from .ao import AOOperation, build_gamma_ao_operation
 from .groups import fractional_rotation, real_array, transform_kpoint
 
@@ -13,10 +14,24 @@ class BlochAOOperation:
     mapped_kpoint: np.ndarray
     ao_operation: AOOperation
 
+    def matrix_at(self, target_kpoint, *, atol=1e-8):
+        """Express the output coefficients at an equivalent mesh representative."""
+        positive_tolerance(atol)
+        target = real_array(target_kpoint, (3,), "target_kpoint")
+        delta = self.mapped_kpoint - target
+        shift = np.rint(delta)
+        if not np.allclose(delta, shift, atol=atol, rtol=0):
+            raise ValueError("target k point must equal the mapped k point modulo G")
+        basis = self.ao_operation.basis_convention
+        if not basis.bloch_ratom or not np.any(shift):
+            return self.matrix
+        phase = 2j * np.pi * basis.bloch_phase * basis.bloch_ratom
+        return np.exp(phase * (self.ao_operation.ao_centers @ shift))[:, None] * self.matrix
+
 
 def bloch_from_ao_operation(ao_operation, atom_indices, kpoint, rotation_fractional,
                           *, atol=1e-8):
-    """Add exp(-2 pi i k'.L_source) to each source AO column of Gamma T.
+    """Apply the Bloch phases of the cached AO operation at k and W^{-T} k.
 
     atom_indices maps coefficient rows to zero-based atoms. Cache the expensive
     AOOperation and reuse this function at many k points. The supplied W must
@@ -37,20 +52,27 @@ def bloch_from_ao_operation(ao_operation, atom_indices, kpoint, rotation_fractio
         raise ValueError("atom_indices must index the lattice-shift rows")
     k = real_array(kpoint, (3,), "kpoint")
     kp = transform_kpoint(k, rotation_fractional, atol=atol)
-    phase = np.exp(-2j * np.pi * (shifts[atoms.astype(int)] @ kp))
-    return BlochAOOperation(t * phase[None, :], k, kp, ao_operation)
+    basis = ao_operation.basis_convention
+    phase = 2j * np.pi * basis.bloch_phase
+    exponent = -(shifts[atoms.astype(int)] @ kp)
+    if basis.bloch_ratom:
+        centers = real_array(ao_operation.ao_centers, (len(t), 3), "ao_centers")
+        exponent += basis.bloch_ratom * (centers @ k)
+        t = np.exp(-phase * basis.bloch_ratom * (centers @ kp))[:, None] * t
+    return BlochAOOperation(t * np.exp(phase * exponent)[None, :], k, kp, ao_operation)
 
 
 def build_bloch_ao_operation(fractional_positions, lattice_vectors, species, labels,
                              rotation_fractional, kpoint, *,
-                             translation_fractional=None, symprec=1e-6, atol=1e-8):
+                             translation_fractional=None, basis_convention=DEFAULT_BASIS,
+                             symprec=1e-6, atol=1e-8):
     """Build B(g,k) for scalar s/p/d AO columns, using fractional Seitz inputs.
 
     Unlike build_gamma_ao_operation, W and t here are FRACTIONAL. Lattice
     vectors are rows: R_cart=A.T W A^{-T}, t_cart=t @ A.
-    The basis is |mu,k> = sum_R exp(+2 pi i k.R)|mu,R>.
-    W tau_source+t=tau_target+L gives B_target,source =
-    exp(-2 pi i (W^{-T}k).L) T_target,source.
+    For phase sign s and atom coefficient a, the exponent divided by
+    2 pi i s is -k'.L + a (k.tau_source - k'.tau_target). Here k' is
+    unfolded. Use matrix_at(target_kpoint) for a different representative.
     """
     labels = tuple(labels)
     w = fractional_rotation(rotation_fractional, atol=atol)
@@ -61,6 +83,7 @@ def build_bloch_ao_operation(fractional_positions, lattice_vectors, species, lab
         translation_fractional, (3,), "translation_fractional")
     cart = a.T @ w @ np.linalg.inv(a.T)
     ao = build_gamma_ao_operation(fractional_positions, a, species, labels, cart,
-                                  translation=t @ a, symprec=symprec, atol=atol)
+                                  translation=t @ a, basis_convention=basis_convention,
+                                  symprec=symprec, atol=atol)
     return bloch_from_ao_operation(ao, [label.atom_index for label in labels],
                                    kpoint, w, atol=atol)

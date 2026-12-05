@@ -1,0 +1,10 @@
+#
+# This is the geometry file that corresponds to the geometry input
+# The geometry is given in its center cell.
+#  aims_uuid : 509CEE42-A131-443F-A116-B66246EE73B0
+#
+lattice_vector     10.00000000      0.00000000      0.00000000
+lattice_vector      0.00000000     11.00000000      0.00000000
+lattice_vector      0.00000000      0.00000000     12.00000000
+atom       4.63000000      5.50000000      6.00000000 H
+atom      -4.63000000      5.50000000      6.00000000 H

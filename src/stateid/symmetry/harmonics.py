@@ -1,18 +1,15 @@
-"""ABACUS real-harmonic basis conversion, independent of Euler-angle choices.
-
-This is a mathematical basis-change helper, not an ABACUS AO rotation builder.
-See docs/abacus-conventions.md for active/passive and storage-layout caveats.
-"""
+"""Complex and real spherical harmonics in a fixed internal m order."""
 
 import operator
 
 import numpy as np
 
 from stateid._validation import matrix
+from stateid.models.basis import DEFAULT_BASIS
 
 
 def magnetic_order(ell):
-    """Return m=(0,+1,-1,...,+ell,-ell), the local ABACUS shell order."""
+    """Return m=(0,+1,-1,...,+ell,-ell), the internal shell order."""
     if isinstance(ell, bool):
         raise ValueError("ell must be a nonnegative integer")
     try:
@@ -24,10 +21,21 @@ def magnetic_order(ell):
     return (0,) + tuple(m for n in range(1, ell + 1) for m in (n, -n))
 
 
-def complex_to_real_basis(ell):
+def _harmonic_signs(order, basis_convention):
+    """Signs relative to the real polynomials used in ao._values."""
+    signs = np.ones(len(order))
+    for i, m in enumerate(order):
+        if m < 0 and basis_convention.coeff_m_negative == "1_M":
+            signs[i] = (-1)**m
+        if m > 0 and basis_convention.coeff_m_positive == "M_1":
+            signs[i] = (-1)**m
+    return signs
+
+
+def complex_to_real_basis(ell, *, basis_convention=DEFAULT_BASIS):
     """Return B_mm'=<Y_l^m|S_l^m'>; both axes use magnetic_order(ell).
 
-    For m>0: S_m=(Y_m+(-1)^m Y_-m)/sqrt(2),
+    For the default convention and m>0: S_m=(Y_m+(-1)^m Y_-m)/sqrt(2),
     S_-m=(-i Y_m+i(-1)^m Y_-m)/sqrt(2).
     """
     order = magnetic_order(ell)
@@ -37,12 +45,12 @@ def complex_to_real_basis(ell):
         p, n = 2 * m - 1, 2 * m
         b[p, p], b[n, p] = 1 / np.sqrt(2), (-1)**m / np.sqrt(2)
         b[p, n], b[n, n] = -1j / np.sqrt(2), 1j * (-1)**m / np.sqrt(2)
-    return b
+    return b * _harmonic_signs(order, basis_convention)
 
 
-def rotation_in_real_basis(complex_rotation, ell):
+def rotation_in_real_basis(complex_rotation, ell, *, basis_convention=DEFAULT_BASIS):
     """Change basis B†D_Y B, preserving the supplied operation convention."""
-    b = complex_to_real_basis(ell)
+    b = complex_to_real_basis(ell, basis_convention=basis_convention)
     d = matrix(complex_rotation, "complex_rotation")
     if d.shape != b.shape:
         raise ValueError("rotation dimension does not match ell")

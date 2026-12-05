@@ -1,7 +1,7 @@
 """Read the CellIndex::write_orb_info ABACUS Orbital table."""
 from pathlib import Path
 
-from stateid.symmetry.ao import AOLabel
+from stateid.models import AOLabel
 from stateid.symmetry.harmonics import magnetic_order
 
 

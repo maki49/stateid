@@ -10,8 +10,10 @@ from pathlib import Path
 
 import numpy as np
 
-from stateid.io import (read_structure, read_kpoints_info, read_input_parameters,
-                        read_scf_log, read_multik_wavefunctions, read_ao_labels, read_csr)
+from stateid.io.abacus import read_multik_wavefunctions
+from stateid.io.ao_labels import read_ao_labels
+from stateid.io.csr import read_csr
+from stateid.io.metadata import read_input_parameters, read_kpoints_info, read_scf_log, read_structure
 from stateid.symmetry import (symmetry_from_structure, spgrep_irreps,
     build_bloch_ao_operation, analyze_little_group, c3v_labels,
     project_representation, project_sewing_matrix)

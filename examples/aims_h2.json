@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "task": "little_group",
+  "run_directory": "../tests/fixtures/aims_h2/spd",
+  "kpoint": {"index": 1}
+}

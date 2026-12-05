@@ -18,21 +18,28 @@ transition composition, and localization. Tutorials explain the equations,
 assumptions, and diagnostics as well as file handling. The initial focus is
 **ABACUS**, with numerical physics separated from software-specific IO.
 
-Version `0.2.0` provides three JSON-driven analyses of ABACUS output. It assigns
-little-group irreps to KS orbital subspaces, computes spatial characters of
-zero-momentum Tamm–Dancoff approximation (TDA) excitons, and evaluates
-$\langle S^2\rangle$ for spin-conserving TDA roots. All three read existing
-outputs, and the TDA workflows support both static runs and explicitly selected
-steps of fixed-cell relaxations. See [Examples](#examples) for complete inputs.
+Version `0.2.0` assigns little-group irreps to KS orbital subspaces.
+It also computes spatial characters of zero-momentum Tamm–Dancoff approximation
+(TDA) excitons and evaluates $\langle S^2\rangle$ for spin-conserving TDA roots.
+
+All three analyses use the data models in `stateid.models`. You can use the
+[Python API](docs/io-formats.md#python-api) with data from any electronic
+structure code that meets the input requirements.
+The orbital command selects FHI-aims if the run directory contains `geometry.in`
+and ABACUS otherwise. Set `reader` to `"aims"` or `"abacus"` in the JSON file
+to override this choice. The TDA commands
+read ABACUS output from static calculations and selected steps of fixed-cell
+relaxations. See [Examples](#examples).
 
 | Module | Implemented | Still needed |
 |---|---|---|
 | ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text | Binary, appended frames, spinor semantics |
 | ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels | Implicit cells, magnetic metadata interpretation |
+| FHI-aims orbital IO | ELSI CSC matrices on the SCF grid and text matrices along band paths for nonrelativistic, spin-unpolarized runs | Spin-polarized and relativistic calculations |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
 | Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, $q=0$ TDA exciton irreps across symmetry-closed k meshes, optional standard IrRep labels | Finite-$q$ excitons, full LR, SOC/magnetic symmetry |
-| Harmonic conventions | ABACUS m order, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
+| Harmonic conventions | AO order from labels, configurable real harmonics and Bloch phases, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
 | Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
 Unsupported formats and APIs explicitly raise `NotImplementedError` (or its IO
@@ -84,8 +91,9 @@ sums over each class. Character matching alone checks compatibility; use
 
 ## Examples
 
+The first three examples use JSON configuration files and ABACUS output.
 Install the optional standard-label backend with `python -m pip install -e '.[labels]'`
-for the first two examples. The spin example uses the base installation.
+for the first two examples. The NV⁻ example uses the base installation.
 Save each JSON under the indicated filename and set `run_directory` to your
 ABACUS run containing `OUT.<suffix>`. Relative paths start at the JSON file's
 directory. The tables show rounded values from ABACUS runs archived locally.
@@ -182,6 +190,36 @@ The reference has $M_S=1$ and $\langle S^2\rangle=2.055175$ in units of $\hbar^2
 Root 1 has the largest deviation from the triplet value, indicating significant
 spin contamination in this $M_S=1$ model. [Spin derivation and NV⁻ validation](docs/excited-state-spin.md#开壳层-nv-七原子模型)
 
+### Inversion characters and spin from NumPy arrays
+
+This [Python example](examples/generic_workflows.py) constructs `OrbitalData`
+and `TDAData` from NumPy arrays for a triclinic cell. It uses the same
+[analysis functions](docs/io-formats.md#python-api) as the JSON commands.
+
+```bash
+python -m pip install -e '.[symmetry]'
+python examples/generic_workflows.py
+```
+
+The s and p orbitals have inversion characters of +1 and −1, respectively.
+The singlet excitation has an inversion character of −1 and ⟨S²⟩ = 0.
+
+### Inversion characters of H₂ at Γ
+
+With the symmetry dependencies installed, run `python -m stateid examples/aims_h2.json`
+for the full report or `python examples/aims_h2.py` for the inversion characters.
+The [FHI-aims example](tests/fixtures/aims_h2/README.md) uses the supplied
+band files for a basis of 1s, 2p and 3d orbitals on each H atom.
+The bonding state has an inversion character of +1 and the
+antibonding state has an inversion character of −1.
+
+### Band edges of Si on a 3×3×3 mesh
+
+Run `python -m stateid examples/aims_si_k333.json` to read the ELSI matrices at (1/3, 1/3, 0)
+or `python examples/aims_si_k333.py` for all four symmetry-inequivalent
+k points of diamond Si. The [FHI-aims data and example](tests/fixtures/aims_si_k333/README.md)
+show how the Bloch phase enters the overlap check at (1/3, 1/3, 0).
+
 ## Bloch symmetry and general little groups
 
 Optional backends are installed separately:
@@ -215,7 +253,8 @@ parser for values, column indices, and row pointers. `RealSpaceMatrix` is a
 backend-neutral sparse X(R) container for S or H; it does not convert units.
 
 ```python
-from stateid.io import AbacusReader, read_csr
+from stateid.io import AbacusReader
+from stateid.io.csr import read_csr
 
 sr = read_csr("path/to/sr_nao.csr")  # Also reads legacy data-SR-sparse_SPIN0.csr
 kpoints = [[0, 0, 0], [0.25, 0, 0], [0.5, 0.25, 0]]  # Reciprocal fractional coordinates
@@ -228,7 +267,7 @@ Sk_checked = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr",
 orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 ```
 
-The cell gauge matches pyATB:
+The default cell gauge matches pyATB.
 
 $$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R).$$
 
@@ -377,11 +416,16 @@ stateid/
 ├── LICENSE
 ├── pyproject.toml
 ├── src/stateid/
-│   ├── io/          # Backend adapters and explicit data contracts
+│   ├── models/      # Shared data models
+│   │   ├── __init__.py
+│   │   ├── basis.py      # AOLabel, BasisConvention
+│   │   ├── structure.py  # Structure
+│   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
+│   ├── io/          # File readers and backend adapters
 │   ├── realspace.py # Sparse X(R) and arbitrary-k Fourier transforms
 │   ├── symmetry/    # Representations, C3v, harmonics, AO and TDA operations
 │   ├── spin/        # Determinant S² and TDA contractions
-│   ├── workflows/   # Configured KS little-group analysis
+│   ├── workflows/   # KS, exciton and spin analyses
 │   ├── exciton_workflow.py
 │   └── spin_workflow.py
 ├── examples/c3v_minimal.py
@@ -396,8 +440,10 @@ stateid/
 Most detailed tutorials are currently in Chinese. Local ABACUS reference paths,
 commits, and conventions are recorded in
 [the convention notes](docs/abacus-conventions.md). Development has not modified
-ABACUS source or copied its C++ implementation into this project. New backends
-should implement `OutputReader` and keep file layouts out of the physics core.
+ABACUS source or copied its C++ implementation into this project. New readers can
+supply the arguments for `analyze_orbitals` or a `TDAData` instance.
+The optional `OutputReader` protocol describes
+individual file operations.
 
 ## License
 

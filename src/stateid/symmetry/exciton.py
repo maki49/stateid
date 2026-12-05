@@ -146,7 +146,7 @@ def _checked_sewing(maps, dimensions, target_blocks, k_indices, kpoints, group, 
     for source, dim in enumerate(dimensions):
         if dim:
             k = kpoints[k_indices[source]]
-            phase = np.exp(-2j * np.pi * (k @ group.translations[identity]))
+            phase = np.exp(-2j * np.pi * group.bloch_phase * (k @ group.translations[identity]))
             error = np.linalg.norm(matrices[identity][source] - phase * np.eye(dim)) / np.sqrt(dim)
             if error > atol:
                 raise ValueError(f"{name}, block {source}: invalid identity sewing ({error:.3g})")
@@ -162,7 +162,7 @@ def _checked_sewing(maps, dimensions, target_blocks, k_indices, kpoints, group, 
                     continue
                 middle = target_blocks[right, source]
                 target = target_blocks[product, source]
-                phase = np.exp(-2j * np.pi * (kpoints[k_indices[target]] @ shift))
+                phase = np.exp(-2j * np.pi * group.bloch_phase * (kpoints[k_indices[target]] @ shift))
                 lhs = matrices[left][middle] @ matrices[right][source]
                 delta = lhs - phase * matrices[product][source]
                 error = float(np.linalg.norm(delta) / np.sqrt(dim))

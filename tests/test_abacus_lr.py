@@ -5,8 +5,9 @@ from pathlib import Path
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 
-from stateid.io import (AbacusLRDistribution, AbacusReader, UnsupportedFormatError,
-                        abacus_tda_files, read_abacus_tda)
+from stateid.io import AbacusLRDistribution, AbacusReader
+from stateid.io.abacus_lr import abacus_tda_files, read_abacus_tda
+from stateid.io.errors import UnsupportedFormatError
 
 
 class AbacusTDATests(unittest.TestCase):

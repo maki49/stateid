@@ -48,14 +48,14 @@ def labels_from_character_table(reference, *, rotations, translations, kpoint,
                                 characters, source, atol=1e-5):
     """Align an external per-operation table in the SAME cell and origin.
 
-    Reorders operations and corrects integer representative differences:
-    t_stateid=t_table+L => chi_stateid=exp(-2 pi i k.L) chi_table.
+    Use the positive-exponent table wave vector, bloch_phase * k.
+    For t_stateid=t_table+L, chi_stateid=exp(-2 pi i k_table.L) chi_table.
     No undocumented cell/origin or k-star conversion is attempted.
     """
     w, t = _operations(rotations, translations, atol)
     k = real_array(kpoint, (3,), "table kpoint")
     g = reference.group
-    if not np.allclose(k, g.kpoint, atol=atol, rtol=0):
+    if not np.allclose(k, g.phase_kpoint, atol=atol, rtol=0):
         raise ValueError("table kpoint must match exactly in the same reciprocal basis")
     if len(w) != g.order:
         raise ValueError("table and reference must describe the same little group")
@@ -134,7 +134,7 @@ def irrep_labels(reference, lattice, positions, numbers, kpoint_name, *,
         sg = SpaceGroupIrreps.from_cell(
             cell=(lattice, positions, numbers), spinor=False, include_TR=False,
             search_cell=True, symprec=symprec)
-        table = sg.get_irreps_from_table(kpoint_name, reference.group.kpoint)
+        table = sg.get_irreps_from_table(kpoint_name, reference.group.phase_kpoint)
     except (ValueError, RuntimeError, KeyError, AssertionError) as exc:
         raise ValueError(f"IrRep cell/table lookup failed for {kpoint_name}: {exc}") from exc
     keys = set(next(iter(table.values())))
@@ -145,7 +145,7 @@ def irrep_labels(reference, lattice, positions, numbers, kpoint_name, *,
         raise ValueError("IrRep operation indices do not align with its character table")
     return labels_from_character_table(
         reference, rotations=[op.rotation for op in ops],
-        translations=[op.translation for op in ops], kpoint=reference.group.kpoint,
+        translations=[op.translation for op in ops], kpoint=reference.group.phase_kpoint,
         characters={name: [row[op.ind] for op in ops] for name, row in table.items()},
         source=f"IrRep {versions[0]} / irreptables {versions[1]}, "
                f"BCS SG {sg.number_str}, k={kpoint_name}", atol=atol)

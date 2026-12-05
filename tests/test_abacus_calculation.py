@@ -1,6 +1,7 @@
 """Synchronized KS/TDA loader regression with two distinct evaluated frames."""
 
 import hashlib
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,8 +9,12 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import read_abacus_tda_calculation
+from stateid.exciton_workflow import analyze_abacus_exciton
+from stateid.io import AbacusReader
+from stateid.io.abacus_calculation import read_abacus_tda_calculation
+from stateid.models import BasisConvention, LRData, Structure, TDAData
 from stateid.spin_workflow import analyze_abacus_tda_spin
+from stateid.workflows import analyze_exciton, analyze_tda_spin
 
 
 def _structure(x):
@@ -76,7 +81,7 @@ class CalculationLoaderTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.run = Path(directory.name)
+        self.run = Path(directory.name).resolve()
         self.out = self.run / "OUT.stateid"
         self.wfc = self.out / "WFC"
         self.wfc.mkdir(parents=True)
@@ -116,6 +121,7 @@ class CalculationLoaderTests(unittest.TestCase):
         assert_allclose(result.orbitals[0][0].energies_ry, [-1, 1])
         assert_allclose(result.overlaps[0], np.eye(2))
         assert_allclose(result.data.energies_ev, [.3 * 13.605698])
+        self.assertEqual(result.to_tda_data().basis_convention, BasisConvention(1, 0, "M_1", "1_M"))
         self.assertEqual(result.occupied_counts, (1,))
         self.assertEqual(result.windows, {0: (range(0, 1), range(1, 2))})
         self.assertEqual(result.metadata["ionic_step"], 2)
@@ -162,6 +168,21 @@ class CalculationLoaderTests(unittest.TestCase):
         self.assertIsNone(result.step)
         assert_allclose(result.cell.fractional_positions, [[.1, 0, 0]])
         assert_allclose(result.data.energies_ev, [.4 * 13.605698])
+
+    @unittest.skipUnless(importlib.util.find_spec("spgrep"), "optional symmetry dependencies")
+    def test_one_frame_supplies_exciton_and_spin_without_more_io(self):
+        (self.out / "Orbital").write_text("0 H 0 0 1 s\n0 H 0 0 2 s\n")
+        expected = analyze_abacus_exciton(self.run, channel="singlet", step=1, roots=[[1]])
+        frame = AbacusReader().read_tda(self.run, channel="singlet", step=1)
+        self.assertIsInstance(frame, TDAData)
+        self.assertIsInstance(frame.cell, Structure)
+        self.assertIsInstance(frame.data, LRData)
+        self.out.rename(self.run / "moved")
+        report = analyze_exciton(frame, roots=[[1]])
+        self.assertEqual(expected["tolerances"].pop("occupation_tol"), 1e-4)
+        self.assertEqual(report, expected)
+        self.assertEqual(report["metadata"]["ionic_step"], 2)
+        self.assertAlmostEqual(analyze_tda_spin(frame)["roots"][0]["s2"], 0)
 
     def test_spin_adaptation_of_native_channels_at_selected_frame(self):
         (self.out / "Excitation_Energy_triplet_step1.dat").write_text(".25\n")

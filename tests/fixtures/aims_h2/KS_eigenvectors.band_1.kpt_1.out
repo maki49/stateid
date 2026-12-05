@@ -1,0 +1,10 @@
+# aims_uuid : E508D2B4-3BA6-44EA-A497-3AA1356A6775
+# Complex Kohn-Sham eigenvectors for band number        1, k-point number        1, at relative reciprocal-space coordinates:   0.00000000   0.00000000   0.00000000
+#
+#      Basis function ID                       State number
+#    /                   \                                1                             2
+#   /                     \                     -7.72891302                    7.72891302
+#  /                       \                     2.00000000                    0.00000000
+# No.  atom   type    n l   m     Re[c_il(k)]   Im[c_il(k)]     Re[c_il(k)]   Im[c_il(k)]
+    1     1 atomic    1 s   0     -0.53026259    0.00000000      1.50163782    0.00000000
+    2     2 atomic    1 s   0     -0.53026259    0.00000000     -1.50163782    0.00000000

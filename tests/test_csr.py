@@ -5,7 +5,9 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import AbacusReader, iter_csr, read_csr, read_wavefunctions
+from stateid.io import AbacusReader
+from stateid.io.abacus import read_wavefunctions
+from stateid.io.csr import iter_csr, read_csr
 from stateid.realspace import RealSpaceMatrix, k_cartesian_to_fractional
 
 
