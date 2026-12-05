@@ -153,6 +153,8 @@ def _scf_states(log, k_index, k, nao):
 class AimsReader:
     """Read periodic FHI-aims structures and scalar KS orbitals."""
 
+    protected_filenames = ("control.in", "geometry.in", "geometry.in_plot_band")
+
     def read_structure(self, path):
         """Read geometry.in in atom order and map the atoms to the center cell."""
         lattice, positions, species, cartesian = [], [], [], []

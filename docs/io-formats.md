@@ -138,7 +138,7 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 
 [`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 每次读取一个 k 点。
 目录中有 `C_spin_01_kpt_*.csc` 时默认读取 ELSI 矩阵，否则读取第一段能带文本输出。
-`k_index` 从 1 开始，默认值为 1。
+`k_index` 从 1 开始，默认值为 1，对应 [JSON 配置](tutorials/09-json-workflow.md#fhi-aims) 的 `kpoint.index`。
 当前支持非相对论、单自旋通道的计算，基函数类型为 `atomic` 或 `hydro`，角动量限于 s、p、d。
 读取器按基函数编号构造 `AOLabel`。每个径向壳层的 $m$ 从 $-\ell$ 到 $+\ell$ 依次排列。
 同一原子上具有相同 $\ell$ 的径向壳层按出现顺序从 1 开始编号，作为 `zeta`。
@@ -170,7 +170,7 @@ report = analyze_orbitals(**inputs)
 
 #### 能带路径上的文本矩阵
 
-`band_segment`指定第几条 `output band`，从 1 开始编号。
+`band_segment`（JSON 中的 `kpoint.band_segment`）指定第几条 `output band`，从 1 开始编号。
 显式指定该参数时，读取器使用能带文本输出，`k_index` 指定该段内的点。
 读取器核对 `aims.out` 和两个矩阵文件的 `aims_uuid`，
 并检查路径段编号、点编号和倒格分数坐标。AO 顺序来自系数文件。若目录中有 `output h_s_matrices`

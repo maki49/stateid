@@ -25,13 +25,17 @@ It also computes spatial characters of zero-momentum Tamm–Dancoff approximatio
 All three analyses use the data models in `stateid.models`. You can use the
 [Python API](docs/io-formats.md#python-api) with data from any electronic
 structure code that meets the input requirements.
-The JSON commands read ABACUS output. For TDA, they support static calculations
-and selected steps of fixed-cell relaxations. See [Examples](#examples).
+The orbital command selects FHI-aims if the run directory contains `geometry.in`
+and ABACUS otherwise. Set `reader` to `"aims"` or `"abacus"` in the JSON file
+to override this choice. The TDA commands
+read ABACUS output from static calculations and selected steps of fixed-cell
+relaxations. See [Examples](#examples).
 
 | Module | Implemented | Still needed |
 |---|---|---|
 | ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text | Binary, appended frames, spinor semantics |
 | ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels | Implicit cells, magnetic metadata interpretation |
+| FHI-aims orbital IO | ELSI CSC matrices on the SCF grid and text matrices along band paths for nonrelativistic, spin-unpolarized runs | Spin-polarized and relativistic calculations |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
 | Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, $q=0$ TDA exciton irreps across symmetry-closed k meshes, optional standard IrRep labels | Finite-$q$ excitons, full LR, SOC/magnetic symmetry |
@@ -202,7 +206,8 @@ The singlet excitation has an inversion character of −1 and ⟨S²⟩ = 0.
 
 ### Inversion characters of H₂ at Γ
 
-Run `python examples/aims_h2.py` with the symmetry dependencies installed.
+With the symmetry dependencies installed, run `python -m stateid examples/aims_h2.json`
+for the full report or `python examples/aims_h2.py` for the inversion characters.
 The [FHI-aims example](tests/fixtures/aims_h2/README.md) uses the supplied
 band files for a basis of 1s, 2p and 3d orbitals on each H atom.
 The bonding state has an inversion character of +1 and the
@@ -210,7 +215,8 @@ antibonding state has an inversion character of −1.
 
 ### Band edges of Si on a 3×3×3 mesh
 
-Run `python examples/aims_si_k333.py` to analyze the four symmetry-inequivalent
+Run `python -m stateid examples/aims_si_k333.json` to read the ELSI matrices at (1/3, 1/3, 0)
+or `python examples/aims_si_k333.py` for all four symmetry-inequivalent
 k points of diamond Si. The [FHI-aims data and example](tests/fixtures/aims_si_k333/README.md)
 show how the Bloch phase enters the overlap check at (1/3, 1/3, 0).
 

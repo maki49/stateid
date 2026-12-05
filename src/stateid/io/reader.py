@@ -1,11 +1,17 @@
 """Shared utilities and protocol for reading output files."""
 
 import hashlib
+from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
 
 from stateid.models import LRData, OrbitalData
+
+
+def detect_reader(run_directory):
+    """Use FHI-aims for runs with geometry.in and ABACUS otherwise."""
+    return "aims" if (Path(run_directory) / "geometry.in").is_file() else "abacus"
 
 
 def hash_file(path):

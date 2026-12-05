@@ -109,6 +109,8 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
 class AbacusReader:
     """ABACUS-first adapter with explicit overlap format selection."""
 
+    protected_filenames = ("INPUT", "KPT", "STRU")
+
     def read_orbital_inputs(self, run_directory, *, k_index=None, k_fractional=None,
                             spin="unspecified", suffix="stateid", read_hamiltonian=False,
                             full_occupation=None):

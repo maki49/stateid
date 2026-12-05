@@ -21,13 +21,16 @@ Tamm–Dancoff 近似（TDA）激子的空间特征标，以及自旋守恒 TDA 
 
 三种分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
 即可调用 [Python 接口](docs/io-formats.md#python-api)。
-JSON 命令目前读取 ABACUS 输出。TDA 分析支持静态计算和固定晶胞弛豫中显式选定的离子步。
+轨道分析命令根据计算目录自动选择读取器。目录中有 `geometry.in` 时使用 FHI-aims，否则使用 ABACUS。
+也可以在 JSON 中将 `reader` 显式设为 `"aims"` 或 `"abacus"`，覆盖自动选择。
+TDA 命令读取 ABACUS 静态计算或固定晶胞弛豫中显式选定的离子步。
 [完整用法示例](#示例)
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
 | ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，共用解析器 | 二进制、追加帧、spinor 语义 |
 | ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital | 隐式晶胞、磁性字段解释 |
+| FHI-aims 轨道 IO | 非相对论、非自旋极化计算的 SCF 网格 ELSI CSC 矩阵和能带路径文本矩阵 | 自旋极化和相对论计算 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
 | 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、对称性闭合 k 网格上的 $q=0$ TDA 激子不可约表示、可选 IrRep 标准标签 | 有限 $q$ 激子、完整 LR、SOC/磁群 |
@@ -187,13 +190,13 @@ s 和 p 轨道的反演特征标分别为 +1 和 −1。单重激发态的反演
 
 ### H₂ 在 Γ 点的反演特征标
 
-安装对称性依赖后，运行 `python examples/aims_h2.py`。
+安装对称性依赖后，运行 `python -m stateid examples/aims_h2.json` 获取完整报告，或运行 `python examples/aims_h2.py` 查看反演特征标。
 [FHI-aims 示例](tests/fixtures/aims_h2/README.md) 使用仓库随附的能带输出，每个 H 原子的基组包含 1s、2p 和 3d 轨道。
 成键态和反键态的反演特征标分别为 +1 和 −1。
 
 ### Si 在 3×3×3 网格上的带边态
 
-运行 `python examples/aims_si_k333.py`，分析金刚石结构 Si 的四个对称不等价 k 点。
+运行 `python -m stateid examples/aims_si_k333.json` 读取 (1/3, 1/3, 0) 的 ELSI 矩阵，或运行 `python examples/aims_si_k333.py` 分析全部四个对称不等价 k 点。
 [FHI-aims 数据与示例](tests/fixtures/aims_si_k333/README.md) 说明如何在 (1/3, 1/3, 0) 用重叠矩阵检验 Bloch 相位。
 
 ## Bloch 对称性与一般小群
