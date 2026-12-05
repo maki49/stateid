@@ -130,6 +130,12 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 
 ### FHI-aims
 
+`AimsReader.read_structure(path)` 可单独从 `geometry.in` 构建 `Structure`。文件须包含三个
+`lattice_vector`，并用 `atom`（Å）或 `atom_frac`（分数坐标）指定原子。两种写法可以混用。
+读取器保留原子顺序，按 FHI-aims 的 `map_to_center_cell` 将分数坐标映射到中心晶胞。
+对每个分量执行 $f' = f - \operatorname{nint}(f-10^{-8})$，其中半整数按 Fortran 的规则向远离零的方向取整。
+这一步决定了构造 Bloch 相位时每个原子采用的周期像。
+
 [`AimsReader.read_orbital_inputs`](../src/stateid/io/aims.py) 每次读取一段能带路径上的一个 k 点。
 `band_segment` 指定第几条 `output band`，`k_index` 指定该段内的点。两者从 1 开始编号，默认值均为 1。
 读取器核对系数和重叠矩阵文件头中的路径段编号、点编号和倒格分数坐标。
@@ -140,8 +146,11 @@ spin = analyze_tda_spin(tda, roots=[1, 2, 3])
 同一原子上具有相同 $\ell$ 的径向壳层按出现顺序从 1 开始编号，作为 `zeta`。
 不同径向函数可以有相同的主量子数 $n$ 和角量子数 $\ell$。
 两个实球谐系数对都取 `"1_M"`。例如，按 $m=-1,0,1$ 排列的 p 轨道分别正比于 $y,z,-x$。
-读取器核对 `aims.out`、`geometry.in_plot_band`、系数文件和重叠矩阵文件的运行标识。
-能量相对于化学势，以 Ry 表示。参见 [H₂ 的 Γ 点](../tests/fixtures/aims_h2/README.md)
+读取器核对 `aims.out` 和两个矩阵文件的 `aims_uuid`，
+并检查路径段编号、点编号和倒格分数坐标。AO 顺序来自系数文件。若目录中有 `output h_s_matrices`
+生成的 `basis-indices.out`，读取器还会逐行核对基函数编号、原子编号、基函数类型和量子数。
+能量相对于化学势，从 eV 换算为 Ry。
+参见 [H₂ 的 Γ 点](../tests/fixtures/aims_h2/README.md)
 和 [Si 的 3×3×3 网格](../tests/fixtures/aims_si_k333/README.md)。
 
 ```python

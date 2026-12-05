@@ -29,9 +29,10 @@ $$
 
 ## 数据来源
 
-- 两次计算共用 `geometry.in`。读取器使用各自的 `geometry.in_plot_band` 中与能带输出对应的原子顺序和坐标。第二个 H 的 x 坐标在此文件中为 −4.63 Å，与输入相差一个晶格矢量。
+- 两次计算使用相同的 `geometry.in`。读取器将第二个 H 的 x 分数坐标从 0.537 映射到 −0.463，对应 −4.63 Å。随附的 `geometry.in_plot_band` 仅供核对中心晶胞坐标。
+- `output h_s_matrices` 写出 `basis-indices.out`。读取器逐行核对该表与能带系数文件中的基函数编号、原子编号、基函数类型和量子数。
 - `KS_eigenvectors.band_1.kpt_1.out` 和 `KS_overlap_matrix.band_1.kpt_1.out` 是第一段能带路径的 Γ 点输出。三个能带输出文件仅去除了行末空白。
-- `aims.out` 摘录了运行标识、版本、自旋通道、相对论设置、SCF 收敛、单位换算和正常结束记录。四个输出文件的 `aims_uuid` 相同。
+- `aims.out` 摘录了运行标识、版本、自旋通道、相对论设置、SCF 收敛、单位换算和正常结束记录。读取器核对它与系数、重叠矩阵文件中的 `aims_uuid`。
 - 本例以能带文件中的化学势为能量零点。读取器按此次计算的 1 Ha = 27.211384500 eV 将能量换算为 Ry。满占据数为 2。
 
 ## 重算
@@ -45,6 +46,7 @@ charge 0
 relativistic none
 k_grid 1 1 1
 KS_method serial
+output h_s_matrices
 output band 0 0 0 0.5 0 0 2 G X
 output eigenvectors
 output overlap_matrix

@@ -1,7 +1,6 @@
 """Load scalar KS orbitals or one synchronized ABACUS KS/TDA frame."""
 
 from dataclasses import dataclass, replace
-import hashlib
 from pathlib import Path
 import re
 
@@ -15,6 +14,7 @@ from .abacus_lr import abacus_tda_files, read_abacus_tda
 from .ao_labels import read_ao_labels
 from .csr import read_csr
 from .metadata import read_input_parameters, read_kpoints_info, read_scf_log, read_structure
+from .reader import hash_file
 
 
 @dataclass(frozen=True)
@@ -177,14 +177,6 @@ def _cell_for_step(run, out, step):
     return original, cell, path
 
 
-def _hash_file(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None,
                                spin="unspecified", suffix="stateid", read_hamiltonian=False,
                                full_occupation=None):
@@ -261,7 +253,7 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
         cell=cell, orbitals=data, ao_labels=labels, kpoint_fractional=k,
         kpoint_index=int(points.indices[ik]), k_weight_raw=weight, full_occupation=full_occupation,
         overlap=sr.to_k(k, basis_convention=data.basis_convention), hamiltonian_ry=hk,
-        metadata=meta, sha256={str(path): _hash_file(path) for path in files},
+        metadata=meta, sha256={str(path): hash_file(path) for path in files},
     )
 
 
@@ -362,5 +354,5 @@ def read_abacus_tda_calculation(run_directory, *, channel, suffix="stateid", ste
     return AbacusTDACalculation(
         data=data, cell=cell, kpoints=kpoints, orbitals=orbitals, overlaps=overlaps,
         occupied_counts=counts, windows=windows, ao_labels=ao_labels, parameters=parameters,
-        metadata=metadata, sha256={str(path): _hash_file(path) for path in files},
+        metadata=metadata, sha256={str(path): hash_file(path) for path in files},
         raw_normalization_maxabs=norm_error, step=step, channel=channel)

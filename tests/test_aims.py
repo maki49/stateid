@@ -22,6 +22,44 @@ HAS_SYMMETRY = all(importlib.util.find_spec(p) for p in ("spgrep", "spglib"))
 
 
 class AimsTests(unittest.TestCase):
+    def test_geometry_in_center_cell(self):
+        geometry = """# Non-orthogonal lattice in angstrom
+lattice_vector 2 0 0
+lattice_vector 1 2 0
+lattice_vector 0 0 4
+atom 2.75 -1.5 2 H  # fractional (1.75, -.75, .5)
+atom_frac -.5 .500000005 .50000002 He
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "geometry.in"
+            path.write_text(geometry)
+            cell = AimsReader().read_structure(path)
+            self.assertEqual(cell.source, str(path))
+            self.assertEqual(cell.species, ("H", "He"))
+            self.assertEqual(cell.coordinate_mode, "mixed")
+            assert_allclose(cell.fractional_positions, [[-.25, .25, .5], [.5, .500000005, -.49999998]],
+                            atol=1e-15, rtol=0)
+
+    def test_orbitals_without_band_geometry(self):
+        for fixture in (FIXTURE / "spd", FIXTURE):
+            with self.subTest(fixture=fixture), tempfile.TemporaryDirectory() as temp:
+                run = shutil.copytree(fixture, Path(temp) / "run",
+                                      ignore=shutil.ignore_patterns("geometry.in_plot_band"))
+                inputs = AimsReader().read_orbital_inputs(run)
+                self.assertEqual(inputs["cell"].source, str(run.resolve() / "geometry.in"))
+                self.assertIn(inputs["cell"].source, inputs["sha256"])
+                self.assertIn(str(run.resolve() / "basis-indices.out"), inputs["sha256"])
+                self.assertEqual(len(inputs["sha256"]), 5)
+
+    def test_band_output_without_basis_indices(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = shutil.copytree(FIXTURE / "spd", Path(temp) / "run",
+                                  ignore=shutil.ignore_patterns("basis-indices.out"))
+            reader = AimsReader()
+            inputs = reader.read_orbital_inputs(run)
+            self.assertEqual(inputs["ao_labels"], reader.read_orbital_inputs(FIXTURE / "spd")["ao_labels"])
+            self.assertEqual(len(inputs["sha256"]), 4)
+
     def test_gamma_orbitals(self):
         inputs = AimsReader().read_orbital_inputs(FIXTURE)
         orbitals = inputs["orbitals"]
@@ -75,7 +113,11 @@ class AimsTests(unittest.TestCase):
 
     def test_rejects_mixed_or_unsupported_outputs(self):
         cases = [
-            ("geometry.in_plot_band", "7B060816", "7B060817", ValueError),
+            ("aims.out", "aims_uuid : ", "aims_uuid : other-", ValueError),
+            ("basis-indices.out", "atomic     1   1", "atomic     1   2", ValueError),
+            ("geometry.in", "atom_frac", "empty", UnsupportedFormatError),
+            ("geometry.in", "10.0", "0.0", ValueError),
+            ("geometry.in", "0.537", "nan", ValueError),
             ("aims.out", "Self-consistency cycle converged.", "", ValueError),
             ("KS_overlap_matrix.band_1.kpt_1.out", "0.00000000", "0.50000000", ValueError),
             ("KS_eigenvectors.band_1.kpt_1.out", "band number        1", "band number        2", ValueError),
