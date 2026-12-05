@@ -107,7 +107,7 @@ class RealNVTests(unittest.TestCase):
         orbitals = replace(self.data[0], coefficients=d.conj()[:, None] * self.data[0].coefficients,
                            basis_convention=basis)
         sk = d.conj()[:, None] * self.s[0] * d
-        report = analyze_orbitals(orbitals, cell=self.cell.to_structure(), ao_labels=self.labels,
+        report = analyze_orbitals(orbitals, cell=self.cell, ao_labels=self.labels,
                                   kpoint_fractional=-self.k[0], overlap=sk,
                                   bands=[[14], [15, 16]], labels="c3v")
         self.assertEqual([s["irreps"] for s in report["subspaces"]], [{"A1": 1}, {"E": 1}])

@@ -249,10 +249,12 @@ TDA 不含 Y，`full_lr` 必须含同形状 Y；不自动归一化，也未实�
 
 ## STRU 与计算元数据（2026-10-07 实测补充）
 
-`read_structure` 返回 `AbacusStructure`，保留输入的 `lattice_constant_bohr`、
-无量纲行 `lattice_vectors`、分数 `fractional_positions`、逐原子 `species`。
-`lattice_angstrom` 给物理晶格；`species_ids` 只是 spglib 的类型编号，不是原子序数。
-`AbacusStructure.to_structure()` 将晶格、分数坐标和元素标签传给通用模型 `Structure`。
+`read_structure` 直接返回 [`Structure`](../src/stateid/models/structure.py)。
+工作流使用以 Å 为单位的行晶格向量 `lattice_angstrom`、分数坐标 `fractional_positions` 和逐原子标签 `species`。
+`species_ids` 按标签首次出现的顺序为 spglib 编号。
+读取器保留原始尺度 `lattice_constant_bohr`、换算系数 `bohr_to_angstrom`、坐标模式 `coordinate_mode`、
+逐原子尾字段 `atom_fields` 和路径 `source`。用原始 STRU 的 `lattice_vectors` 换算波函数中的 k 坐标。
+该属性从物理晶格和原始尺度计算无量纲行向量。未指定尺度时返回 `None`。
 支持 Direct / Cartesian(lat0) / Cartesian_au / Cartesian_angstrom；
 中心偏移坐标、隐式 Bravais 晶格、多帧、缺失数据明确失败。
 m/v/f/mag 等尾字段原样保留，不解释为磁群。默认单位常数与已验证 ABACUS writer

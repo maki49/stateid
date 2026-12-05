@@ -8,16 +8,13 @@ import re
 import numpy as np
 
 from stateid._validation import metric, positive_tolerance
-from stateid.models import AOLabel, KPointData, LRData, OrbitalData, TDAData
+from stateid.models import AOLabel, KPointData, LRData, OrbitalData, Structure, TDAData
 from stateid.realspace import k_cartesian_to_fractional
 from .abacus import read_wavefunctions
 from .abacus_lr import abacus_tda_files, read_abacus_tda
 from .ao_labels import read_ao_labels
 from .csr import read_csr
-from .metadata import (
-    AbacusStructure, read_input_parameters, read_kpoints_info,
-    read_scf_log, read_structure,
-)
+from .metadata import read_input_parameters, read_kpoints_info, read_scf_log, read_structure
 
 
 @dataclass(frozen=True)
@@ -25,7 +22,7 @@ class AbacusTDACalculation:
     """KS orbitals and native TDA roots from a single evaluated geometry."""
 
     data: LRData
-    cell: AbacusStructure
+    cell: Structure
     kpoints: KPointData
     orbitals: tuple[tuple[OrbitalData, ...], ...]  # spin, then spatial k
     overlaps: np.ndarray  # (nk, nao, nao)
@@ -44,7 +41,7 @@ class AbacusTDACalculation:
         if self.channel is None:
             raise ValueError("the TDA spin channel is required")
         return TDAData(
-            data=self.data, channel=self.channel, cell=self.cell.to_structure(),
+            data=self.data, channel=self.channel, cell=self.cell,
             kpoints_fractional=self.kpoints.fractional, weights=self.kpoints.weights,
             orbital_coefficients=self.orbital_coefficients, overlaps=self.overlaps,
             occupied_counts=self.occupied_counts, windows=self.windows, ao_labels=self.ao_labels,
@@ -261,7 +258,7 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     if full_occupation is None:
         full_occupation = (2 if nspin == 1 else 1) * weight
     return dict(
-        cell=cell.to_structure(), orbitals=data, ao_labels=labels, kpoint_fractional=k,
+        cell=cell, orbitals=data, ao_labels=labels, kpoint_fractional=k,
         kpoint_index=int(points.indices[ik]), k_weight_raw=weight, full_occupation=full_occupation,
         overlap=sr.to_k(k, basis_convention=data.basis_convention), hamiltonian_ry=hk,
         metadata=meta, sha256={str(path): _hash_file(path) for path in files},

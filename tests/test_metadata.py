@@ -9,7 +9,7 @@ from stateid.io.abacus import read_multik_wavefunctions
 from stateid.io.errors import UnsupportedFormatError
 from stateid.io.metadata import (ABACUS_BOHR_TO_ANGSTROM, read_input_parameters,
                                  read_kpoints_info, read_scf_log, read_structure)
-from stateid.models import KPointData
+from stateid.models import KPointData, Structure
 
 LATTICE = np.array([[2., 0, 0], [.3, 3, 0], [.2, .4, 4]])
 POSITIONS = np.array([[.125, .25, .5], [.5, -.25, 1.125]])
@@ -58,6 +58,11 @@ class MetadataTests(unittest.TestCase):
     def test_coordinate_units_atom_order_and_fields(self):
         for mode in ("Direct", "Cartesian", "Cartesian_au", "Cartesian_angstrom"):
             cell = read_structure(self.write("# comment\n" + self.stru(mode)))
+            self.assertIsInstance(cell, Structure)
+            self.assertEqual(cell.coordinate_mode, mode)
+            self.assertEqual(cell.source, str(self.path))
+            self.assertEqual(cell.lattice_constant_bohr, 2)
+            assert_allclose(cell.lattice_vectors, LATTICE)
             assert_allclose(cell.fractional_positions, POSITIONS, atol=1e-14)
             assert_allclose(cell.lattice_angstrom, 2*ABACUS_BOHR_TO_ANGSTROM*LATTICE)
             self.assertEqual(cell.species, ("C", "N"))
