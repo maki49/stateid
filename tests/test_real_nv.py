@@ -1,4 +1,5 @@
 """Regression from unmodified local ABACUS non-Gamma NV outputs, not toy C/S."""
+from dataclasses import replace
 import gzip
 import hashlib
 import importlib.util
@@ -10,8 +11,12 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.io import (read_structure, read_csr, read_wavefunctions,
-                        read_ao_labels, read_kpoints_info, read_scf_log)
+from stateid.io.abacus import read_wavefunctions
+from stateid.io.ao_labels import read_ao_labels
+from stateid.io.csr import read_csr
+from stateid.io.metadata import read_kpoints_info, read_scf_log, read_structure
+from stateid.models import BasisConvention
+from stateid.workflows import analyze_orbitals
 from stateid.realspace import k_cartesian_to_fractional
 from stateid.symmetry import (build_bloch_ao_operation, symmetry_from_structure,
     spgrep_irreps, analyze_little_group, c3v_labels, project_representation,
@@ -90,6 +95,22 @@ class RealNVTests(unittest.TestCase):
                 assert_allclose(rotated.characters, result.characters, atol=1e-12)
                 with self.assertRaisesRegex(ValueError, "not closed"):
                     analyze_little_group(c[:, :1], ops, ref, self.s[0], atol=1e-6)
+
+    @unittest.skipUnless(HAS_SYMMETRY, "optional spgrep/spglib")
+    def test_equivalent_basis_conventions(self):
+        # Describe the same physical wave vector by -k with a negative exponent.
+        # Switch to atom-centered sums and flip the odd negative-m components.
+        basis = BasisConvention(-1, 1, "1_M", "1_M")
+        centers = self.cell.fractional_positions[[label.atom_index for label in self.labels]]
+        signs = np.array([-1 if label.m < 0 and label.m % 2 else 1 for label in self.labels])
+        d = signs * np.exp(2j * np.pi * (centers @ self.k[0]))
+        orbitals = replace(self.data[0], coefficients=d.conj()[:, None] * self.data[0].coefficients,
+                           basis_convention=basis)
+        sk = d.conj()[:, None] * self.s[0] * d
+        report = analyze_orbitals(orbitals, cell=self.cell, ao_labels=self.labels,
+                                  kpoint_fractional=-self.k[0], overlap=sk,
+                                  bands=[[14], [15, 16]], labels="c3v")
+        self.assertEqual([s["irreps"] for s in report["subspaces"]], [{"A1": 1}, {"E": 1}])
 
     @unittest.skipUnless(HAS_SYMMETRY, "optional spgrep/spglib")
     def test_actual_cross_k_sewing(self):

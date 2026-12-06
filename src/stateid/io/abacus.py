@@ -6,12 +6,16 @@ import re
 import numpy as np
 
 from stateid._validation import metric
+from stateid.models import BasisConvention, OrbitalData
 from .abacus_lr import read_abacus_tda
 from .arrays import read_lr_npz, read_overlap_npy
 from .csr import read_csr
-from .models import OrbitalData
 from .errors import UnsupportedFormatError
 from .metadata import read_structure, read_scf_log
+
+
+# The WFC columns correspond to S(k) = sum_R exp(+2 pi i k.R) S(R).
+_BASIS = BasisConvention(bloch_phase=1, bloch_ratom=0, coeff_m_negative="M_1", coeff_m_positive="1_M")
 
 
 def read_wavefunctions(path, *, format="auto", spin="unspecified"):
@@ -20,6 +24,7 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     Multi-k files prepend '(index of k points)' and three Cartesian k values
     (2pi/lat0 units); each AO coefficient is a real/imaginary pair. Common band
     metadata and coefficient handling are shared with the real Gamma reader.
+    Occupations retain the raw ABACUS occupation/weight field.
     Spin and scalar-vs-spinor setup must be established by the caller.
     """
     if format not in {"auto", "gamma_text", "k_text"}:
@@ -97,16 +102,35 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     if pos != len(lines):
         raise UnsupportedFormatError("extra data after one frame; append-mode/multiple frames are not supported")
     return OrbitalData(np.array(columns).T, np.array(energies), np.array(occupations),
-                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step)
-
-
-def read_gamma_wavefunctions(path, *, spin="unspecified"):
-    """Compatibility wrapper requiring a one-frame real Gamma text file."""
-    return read_wavefunctions(path, format="gamma_text", spin=spin)
+                       np.arange(1, nb + 1), spin, str(path), k_index, k_cartesian, ionic_step,
+                       basis_convention=_BASIS)
 
 
 class AbacusReader:
     """ABACUS-first adapter with explicit overlap format selection."""
+
+    protected_filenames = ("INPUT", "KPT", "STRU")
+
+    def read_orbital_inputs(self, run_directory, *, k_index=None, k_fractional=None,
+                            spin="unspecified", suffix="stateid", read_hamiltonian=False,
+                            full_occupation=None):
+        """Return keyword arguments for analyze_orbitals at one k point and spin."""
+        from .abacus_calculation import read_abacus_orbital_inputs
+
+        return read_abacus_orbital_inputs(
+            run_directory, k_index=k_index, k_fractional=k_fractional, spin=spin,
+            suffix=suffix, read_hamiltonian=read_hamiltonian, full_occupation=full_occupation,
+        )
+
+    def read_tda(self, run_directory, *, channel, suffix="stateid", step=None,
+                 distribution=None, atol=1e-5, occupation_tol=1e-4):
+        """Return TDAData with the orbitals and amplitudes from one frame."""
+        from .abacus_calculation import read_abacus_tda_calculation
+
+        return read_abacus_tda_calculation(
+            run_directory, channel=channel, suffix=suffix, step=step, distribution=distribution,
+            atol=atol, occupation_tol=occupation_tol,
+        ).to_tda_data()
 
     def read_output(self, path):
         return read_scf_log(path)
@@ -130,7 +154,7 @@ class AbacusReader:
             return read_overlap_npy(path)
         if format == "abacus_csr":
             realspace = read_csr(path, frame=frame)
-            s = realspace.to_k([0, 0, 0] if kpoints is None else kpoints)
+            s = realspace.to_k([0, 0, 0] if kpoints is None else kpoints, basis_convention=_BASIS)
             if s.ndim == 2:
                 return metric(s, realspace.basis_size, atol)
             return np.stack([metric(sk, realspace.basis_size, atol) for sk in s])

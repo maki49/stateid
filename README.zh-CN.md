@@ -16,19 +16,25 @@
 辅助判断缺陷态、分子态及固体中局域电子态的物理身份。教程同时讲公式、适用条件
 和诊断量，而不只是文件操作。首阶段 **ABACUS-first**，数值核心与软件 IO 分离。
 
-当前版本 `0.2.0` 提供三种读取 ABACUS 输出的 JSON 分析命令，可识别 KS 轨道
-子空间的小群不可约表示、计算零总动量 Tamm–Dancoff 近似（TDA）激子的空间特征标，
-以及诊断自旋守恒 TDA 激发态的 $\langle S^2\rangle$。TDA 工作流支持静态计算和
-固定晶胞弛豫中显式选定的离子步。[完整用法示例](#示例)
+当前版本 `0.2.0` 可识别 KS 轨道子空间的小群不可约表示，计算零总动量
+Tamm–Dancoff 近似（TDA）激子的空间特征标，以及自旋守恒 TDA 激发态的 $\langle S^2\rangle$。
+
+三种分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
+即可调用 [Python 接口](docs/io-formats.md#python-api)。
+轨道分析命令根据计算目录自动选择读取器。目录中有 `geometry.in` 时使用 FHI-aims，否则使用 ABACUS。
+也可以在 JSON 中将 `reader` 显式设为 `"aims"` 或 `"abacus"`，覆盖自动选择。
+TDA 命令读取 ABACUS 静态计算或固定晶胞弛豫中显式选定的离子步。
+[完整用法示例](#示例)
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
 | ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，共用解析器 | 二进制、追加帧、spinor 语义 |
 | ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital | 隐式晶胞、磁性字段解释 |
+| FHI-aims 轨道 IO | 非相对论、非自旋极化计算的 SCF 网格 ELSI CSC 矩阵和能带路径文本矩阵 | 自旋极化和相对论计算 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
 | 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、对称性闭合 k 网格上的 $q=0$ TDA 激子不可约表示、可选 IrRep 标准标签 | 有限 $q$ 激子、完整 LR、SOC/磁群 |
-| 球谐约定 | ABACUS m 顺序、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
+| 球谐约定 | 按标签确定 AO 顺序、可配置的实球谐与 Bloch 相位、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
 | 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
@@ -74,9 +80,10 @@ assert not match_characters([2, -0.7, 0]).valid
 
 ## 示例
 
-前两个示例使用标准不可约表示标签，请运行 `python -m pip install -e '.[labels]'`
-安装可选依赖。自旋示例使用基础安装即可。按示例文件名保存 JSON，将 `run_directory`
-改为含 `OUT.<suffix>` 的 ABACUS 计算根目录。相对路径以 JSON 文件的位置为基准。
+前三个示例用 JSON 文件配置分析任务，读取 ABACUS 输出。前两个示例使用标准不可约表示标签，
+请运行 `python -m pip install -e '.[labels]'` 安装可选依赖。NV⁻ 示例使用基础安装即可。
+按示例文件名保存 JSON，将 `run_directory` 改为含 `OUT.<suffix>` 的 ABACUS 计算根目录。
+相对路径以 JSON 文件的位置为基准。
 表格展示本地 ABACUS 实算结果的舍入值，原始计算输出保存在本地。省略 `-o` 时，
 完整 JSON 报告写到标准输出。
 
@@ -169,6 +176,29 @@ python -m stateid.spin_workflow spin.json -o spin-report.json
 第一根偏离纯三重态最远，说明它含有显著的高自旋成分。
 [自旋推导与 NV⁻ 实测](docs/excited-state-spin.md#开壳层-nv-七原子模型)
 
+### 用 NumPy 数组计算反演特征标和自旋期望值
+
+这个 [Python 示例](examples/generic_workflows.py) 用 NumPy 数组构造三斜晶胞的 `OrbitalData` 和
+`TDAData`，调用与 JSON 命令相同的[分析函数](docs/io-formats.md#python-api)。
+
+```bash
+python -m pip install -e '.[symmetry]'
+python examples/generic_workflows.py
+```
+
+s 和 p 轨道的反演特征标分别为 +1 和 −1。单重激发态的反演特征标为 −1，⟨S²⟩ 为 0。
+
+### H₂ 在 Γ 点的反演特征标
+
+安装对称性依赖后，运行 `python -m stateid examples/aims_h2.json` 获取完整报告，或运行 `python examples/aims_h2.py` 查看反演特征标。
+[FHI-aims 示例](tests/fixtures/aims_h2/README.md) 使用仓库随附的能带输出，每个 H 原子的基组包含 1s、2p 和 3d 轨道。
+成键态和反键态的反演特征标分别为 +1 和 −1。
+
+### Si 在 3×3×3 网格上的带边态
+
+运行 `python -m stateid examples/aims_si_k333.json` 读取 (1/3, 1/3, 0) 的 ELSI 矩阵，或运行 `python examples/aims_si_k333.py` 分析全部四个对称不等价 k 点。
+[FHI-aims 数据与示例](tests/fixtures/aims_si_k333/README.md) 说明如何在 (1/3, 1/3, 0) 用重叠矩阵检验 Bloch 相位。
+
 ## Bloch 对称性与一般小群
 
 可选后端按需安装：
@@ -199,7 +229,8 @@ IrRep 适配器使用内部 API，因此单独隔离并固定版本。
 `RealSpaceMatrix` 是与软件无关的稀疏 X(R) 容器，可用于 S 或 H，不自动改单位。
 
 ```python
-from stateid.io import AbacusReader, read_csr
+from stateid.io import AbacusReader
+from stateid.io.csr import read_csr
 
 sr = read_csr("path/to/sr_nao.csr")  # 旧 data-SR-sparse_SPIN0.csr 也用同一接口
 kpoints = [[0, 0, 0], [0.25, 0, 0], [0.5, 0.25, 0]]  # 倒格分数坐标
@@ -212,7 +243,7 @@ Sk_checked = reader.read_overlap("path/to/sr_nao.csr", format="abacus_csr",
 orbitals = reader.read_wavefunctions("path/to/wfs1k1_nao.txt", spin="alpha")
 ```
 
-采用 pyATB 同样的 cell gauge：$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)$。
+默认采用与 pyATB 相同的 cell gauge，$X(k)=\sum_R e^{+2\pi i k\cdot R}X(R)$。
 不乘 k 权重、不除以 R 数，不假设单个 X(R) 是 Hermitian。
 多离子步文件必须显式选 `frame=0,1,...`（文件段序号，不是原始 step 标签）。
 波函数头中的 `k_cartesian` 是 **2π/lat0 单位的笛卡尔坐标**，不能直接当 kpoints；
@@ -318,11 +349,16 @@ stateid/
 ├── LICENSE
 ├── pyproject.toml
 ├── src/stateid/
-│   ├── io/          # 软件适配器、数据模型、明确的格式边界
+│   ├── models/      # 通用数据模型
+│   │   ├── __init__.py
+│   │   ├── basis.py      # AOLabel, BasisConvention
+│   │   ├── structure.py  # Structure
+│   │   └── data.py       # KPointData, OrbitalData, LRData, TDAData
+│   ├── io/          # 文件读取与软件适配器
 │   ├── realspace.py # 通用稀疏 X(R) 与任意 k 点 Fourier 变换
 │   ├── symmetry/    # 表示、C3v、球谐、AO 与 TDA 操作
 │   ├── spin/        # 行列式 S² 与 TDA 收缩
-│   ├── workflows/   # 配置驱动的 KS 小群分析
+│   ├── workflows/   # KS 小群、激子对称性与自旋分析
 │   ├── exciton_workflow.py
 │   └── spin_workflow.py
 ├── examples/c3v_minimal.py
@@ -335,7 +371,7 @@ stateid/
 
 本地 ABACUS 参考路径、commit 和符号约定见[约定说明](docs/abacus-conventions.md)。
 开发没有改动 ABACUS 源码，也没有把其 C++ 实现复制进本项目。
-贡献新后端时实现 `OutputReader` 协议，不让文件布局渗入物理核心。
+新后端可按需提供 `analyze_orbitals` 的参数或 `TDAData` 对象。`OutputReader` 描述单个文件的读取接口。
 项目采用 [MIT License](LICENSE)。
 
 ## ABACUS TDA 跃迁组成

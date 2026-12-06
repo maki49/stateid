@@ -1,0 +1,21 @@
+  aims_uuid : 509CEE42-A131-443F-A116-B66246EE73B0
+  FHI-aims version      : 261112
+  Commit number         : d4c19eaba
+  xc pbe
+  spin none
+  charge 0
+  relativistic none
+  k_grid 1 1 1
+  KS_method serial
+  output h_s_matrices
+  output band 0 0 0 0.5 0 0 2 G X
+  output eigenvectors
+  output overlap_matrix
+  | Number of spin channels           :        1
+  Non-relativistic treatment of kinetic energy.
+  | Number of Kohn-Sham states (occupied + empty):        9
+  | Number of basis functions in a single unit cell              :        18
+  Self-consistency cycle converged.
+  | For reference only, the value of 1 Hartree used in FHI-aims is :             27.211384500 eV
+          Leaving FHI-aims.
+          Have a nice day.

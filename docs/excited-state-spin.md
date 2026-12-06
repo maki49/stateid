@@ -215,9 +215,13 @@ $M_S$ 由电子数差精确给定，共线自旋守恒计算保留它。$\langle
 | [`tda_singles_s2_multik`](../src/stateid/spin/singles.py) | 逐 $k$ 收缩，使用全局电子数、$M_S$ 和根范数 | 式 (3)、(4)、(7)–(9) |
 | [`tda_s2`](../src/stateid/spin/lr.py) | 对调用者提供的绝对 $S^2_{ph}$ 做归一化期望 | 另一入口，计算 $X^\dagger S^2_{ph}X/(X^\dagger X)$ |
 | [`read_abacus_tda_calculation`](../src/stateid/io/abacus_calculation.py) | 联合读取同次轨道、重叠、完整占据计数和原生根 | 为式 (1)、(4) 提供输入 |
-| [`analyze_abacus_tda_spin`](../src/stateid/spin_workflow.py) | 在原位轨道规范下重建自旋分辨根，报告参考值、目标差异和期望 | 式 (1)、(3)–(9) |
+| [`analyze_tda_spin`](../src/stateid/workflows/tda_spin.py#L65) | 从 `TDAData` 重建自旋分辨根，报告参考值、目标差异和期望 | 式 (1)、(3)–(9) |
+| [`analyze_abacus_tda_spin`](../src/stateid/spin_workflow.py#L12) | 调用 `AbacusReader.read_tda` 读取数据，再交给 `analyze_tda_spin` | 为式 (1)、(3)–(9) 选择计算帧和根 |
 
 ## 7. 使用方法
+
+在 Python 中，`stateid.workflows.analyze_tda_spin(tda, roots=[1, 2])` 分别计算前两个根的自旋期望值。
+这里的 `tda` 可与激子对称性分析共用同一个 [`TDAData`](io-formats.md#tda-输入) 对象。单独分析自旋时可省略晶胞和 AO 标签。
 
 将以下内容保存为 JSON。`run_directory` 相对于 JSON 文件，`step` 采用原生 `Excitation_Amplitude_*_stepN_*.dat` 的零基索引，静态计算省略它。`roots` 是一基根号，可省略以分析全部根。例子中的 `target_spin=1` 指 $S=1$，自旋多重度为 $2S+1=3$。
 

@@ -15,7 +15,8 @@ Hermitian 条件是 $S(-R)=S(R)^\dagger$，不要求每个 R 块都 Hermitian。
 
 ```python
 import numpy as np
-from stateid.io import read_csr, read_wavefunctions
+from stateid.io.abacus import read_wavefunctions
+from stateid.io.csr import read_csr
 from stateid.realspace import k_cartesian_to_fractional
 
 sr = read_csr("path/to/sr_nao.csr", frame=0)

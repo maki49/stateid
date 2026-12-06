@@ -71,15 +71,21 @@ class LittleGroup:
     reciprocal_shifts: np.ndarray  # W^{-T} k - k, integer for selected operations
     multiplication: np.ndarray
     lattice_shifts: np.ndarray  # g_a g_b = {I|L_ab} g_c
-    factor_system: np.ndarray  # exp(-2 pi i k.L_ab)
+    factor_system: np.ndarray  # exp(-2 pi i bloch_phase k.L_ab)
     atol: float
+    bloch_phase: int = 1
+
+    @property
+    def phase_kpoint(self):
+        """Wave vector in the positive-exponent convention of reference tables."""
+        return self.bloch_phase * self.kpoint
 
     @property
     def order(self):
         return len(self.indices)
 
 
-def find_little_group(rotations, translations, kpoint, *, atol=1e-8):
+def find_little_group(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8):
     """Select W^{-T}k = k + G and construct the finite projective group law.
 
     Input is a complete group modulo primitive translations, with one Seitz
@@ -87,6 +93,9 @@ def find_little_group(rotations, translations, kpoint, *, atol=1e-8):
     Geometry and electronic invariance are separate checks.
     """
     positive_tolerance(atol)
+    if (isinstance(bloch_phase, bool) or not isinstance(bloch_phase, (int, np.integer))
+            or bloch_phase not in (-1, 1)):
+        raise ValueError("bloch_phase must be +1 or -1")
     w, t = _operations(rotations, translations, atol)
     _products(w, t, atol)  # reject an incomplete input group, even at generic k
     k = real_array(kpoint, (3,), "kpoint")
@@ -96,9 +105,9 @@ def find_little_group(rotations, translations, kpoint, *, atol=1e-8):
         raise ValueError("no identity operation in the little group")
     wl, tl = w[selected], t[selected]
     product, shifts = _products(wl, tl, atol)
-    factor = np.exp(-2j * np.pi * (shifts @ k))
+    factor = np.exp(-2j * np.pi * bloch_phase * (shifts @ k))
     return LittleGroup(selected, wl, tl, k.copy(), np.rint(dk[selected]).astype(int),
-                       product, shifts, factor, atol)
+                       product, shifts, factor, atol, bloch_phase)
 
 
 def symmetry_from_structure(lattice, positions, numbers, *, symprec=1e-6):

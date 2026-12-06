@@ -12,8 +12,8 @@ import re
 import numpy as np
 
 from stateid._validation import positive_tolerance
+from stateid.models import LRData
 from .errors import UnsupportedFormatError
-from .models import LRData
 
 _RY_TO_EV = 13.605698  # ABACUS ModuleBase::Ry_to_eV
 

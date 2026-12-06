@@ -1,5 +1,6 @@
-"""JSON/CLI integration against the unmodified real NV fixture."""
+"""JSON/CLI integration against ABACUS and FHI-aims output."""
 import gzip
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -9,9 +10,14 @@ import sys
 import tempfile
 import unittest
 
-from stateid.workflows import load_config, run_workflow
+from stateid.cli import load_config, run_workflow
+from stateid.io import AbacusReader
+from stateid.io.aims import AimsReader
+from stateid.models import OrbitalData, Structure
+from stateid.workflows import analyze_orbitals
 
 FIXTURE = Path(__file__).parent/'fixtures/nv_non_gamma'
+EXAMPLES = Path(__file__).resolve().parents[1]/'examples'
 HAS_SYMMETRY = all(importlib.util.find_spec(p) for p in ('spgrep','spglib'))
 
 
@@ -36,8 +42,17 @@ class WorkflowTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.raw if raw is None else raw))
         return load_config(self.path)
 
+    def test_reader_detection_and_override(self):
+        raw = dict(schema_version=1,task='little_group',run_directory='run',kpoint={'index':1})
+        self.assertEqual(self.config(raw).reader,'abacus')
+        self.assertEqual(self.config(raw | {'reader':'aims'}).reader,'aims')
+        (self.root/'run/geometry.in').touch()
+        self.assertEqual(self.config(raw).reader,'aims')
+        self.assertEqual(self.config(raw | {'reader':'abacus'}).reader,'abacus')
+
     def test_configuration_errors_and_duplicate_keys(self):
         variants = [self.raw | {'unexpected':1},self.raw | {'schema_version':True},
+            self.raw | {'reader':'unknown'},self.raw | {'reader':'abacus','kpoint':{'band_segment':1,'index':1}},
             self.raw | {'task':'unknown'},self.raw | {'kpoint':{}},
             self.raw | {'kpoint':{'index':1,'fractional':[0,0,0]}},
             self.raw | {'selection':{'mode':'bands','bands':[[1,1]]}},
@@ -56,6 +71,25 @@ class WorkflowTests(unittest.TestCase):
             load_config(self.path)
 
     @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
+    def test_reader_and_generic_workflow_match_configured_report(self):
+        config = self.config()
+        self.assertEqual(config.reader,'abacus')
+        expected = run_workflow(config)
+        inputs = AbacusReader().read_orbital_inputs(config.run_directory,k_index=1,spin='beta')
+        self.assertIsInstance(inputs['orbitals'],OrbitalData)
+        self.assertIsInstance(inputs['cell'],Structure)
+        self.assertEqual(inputs['full_occupation'],.125)
+        self.assertEqual(inputs['kpoint_index'],1)
+        self.assertEqual(inputs['orbitals'].k_index,9)  # global index in the beta WFC header
+        self.assertIn(str(config.source),expected['sha256'])
+        # A loaded block must remain usable after the run directory disappears.
+        config.run_directory.rename(self.root/'moved')
+        report = analyze_orbitals(**inputs,labels='c3v')
+        expected.pop('run_directory')
+        expected['sha256'].pop(str(config.source))
+        self.assertEqual(report,expected)
+
+    @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
     def test_real_selected_k_and_spin_without_other_wfc_files(self):
         report = run_workflow(self.config())
         self.assertEqual(report['little_group_order'],6)
@@ -70,7 +104,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertAlmostEqual(sum(op['eigenvalues_imag']),op['character_imag'])
         # Neither alpha nor other k-point WFC files are present.
         self.assertEqual(len(list((self.root/'run/OUT.stateid/WFC').iterdir())),1)
-        raw = self.raw | {'kpoint':{'fractional':report['kpoint_fractional']},
+        raw = self.raw | {'reader':'abacus','kpoint':{'fractional':report['kpoint_fractional']},
             'selection':{'mode':'bands','bands':[[14],[15,16]]}}
         selected = run_workflow(self.config(raw))
         self.assertEqual([s['irreps'] for s in selected['subspaces']], [{'A1':1},{'E':1}])
@@ -109,3 +143,62 @@ class WorkflowTests(unittest.TestCase):
         for raw,message in variants:
             with self.subTest(raw=raw), self.assertRaisesRegex((ValueError,FileNotFoundError),message):
                 run_workflow(self.config(raw))
+
+
+class AimsWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root/'config.json'
+
+    def test_aims_configuration_errors(self):
+        raw = json.loads((EXAMPLES/'aims_h2.json').read_text())
+        raw['run_directory'] = str((EXAMPLES/raw['run_directory']).resolve())
+        for change in ({'spin':'alpha'}, {'suffix':'stateid'}, {'verify_hamiltonian':True},
+                       {'kpoint':{'fractional':[0,0,0]}}, {'kpoint':{'index':0}},
+                       {'kpoint':{'index':1,'band_segment':False}}, {'kpoint':{'band_segment':2}}):
+            self.path.write_text(json.dumps(raw | change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                load_config(self.path)
+
+    @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
+    def test_cli_matches_aims_reader(self):
+        cases = [('aims_h2',1)] + [('aims_si_k333',index) for index in (1,6,9,13)]
+        for name, index in cases:
+            with self.subTest(name=name, index=index):
+                path = EXAMPLES/f'{name}.json'
+                run = FIXTURE.parent/name
+                if name == 'aims_h2':
+                    run = run/'spd'
+                elif index != 9:
+                    raw = json.loads(path.read_text())
+                    raw.update(run_directory=str(run.resolve()), kpoint={'index':index})
+                    self.path.write_text(json.dumps(raw))
+                    path = self.path
+                result = subprocess.run([sys.executable,'-m','stateid',str(path)],capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report.pop('run_directory'),str(run.resolve()))
+                digest = report['sha256'].pop(str(path.resolve()))
+                self.assertEqual(digest,hashlib.sha256(path.read_bytes()).hexdigest())
+                inputs = AimsReader().read_orbital_inputs(run,k_index=index)
+                self.assertEqual(report,analyze_orbitals(**inputs))
+
+    @unittest.skipUnless(HAS_SYMMETRY,'optional symmetry dependencies not installed')
+    def test_cli_protects_aims_inputs(self):
+        run = shutil.copytree(FIXTURE.parent/'aims_h2/spd',self.root/'run')
+        raw = json.loads((EXAMPLES/'aims_h2.json').read_text())
+        self.path.write_text(json.dumps(raw | {'run_directory':'run'}))
+        for name in ('aims.out','basis-indices.out','geometry.in_plot_band','KS_eigenvectors.band_1.kpt_1.out',
+                     'KS_overlap_matrix.band_1.kpt_1.out','control.in','geometry.in'):
+            with self.subTest(name=name):
+                path = run/name
+                if not path.exists():
+                    path.write_text('original input')
+                original = path.read_bytes()
+                result = subprocess.run([sys.executable,'-m','stateid',str(self.path),'-o',str(path)],
+                                        capture_output=True,text=True)
+                self.assertEqual(result.returncode,2,result.stderr)
+                self.assertIn('must not overwrite',result.stderr)
+                self.assertEqual(path.read_bytes(),original)

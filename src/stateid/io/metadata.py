@@ -1,10 +1,10 @@
 """Small, explicit ABACUS metadata readers; no inferred spin or cell settings."""
-from dataclasses import dataclass
 from pathlib import Path
 import re
 
 import numpy as np
 
+from stateid.models import KPointData, Structure
 from .errors import UnsupportedFormatError
 
 # Match source_base/constants.h in the validated ABACUS writer, not CODATA.
@@ -21,28 +21,6 @@ def _floats(tokens):
     if not np.all(np.isfinite(values)):
         raise ValueError("metadata contains non-finite numbers")
     return values
-
-
-@dataclass(frozen=True)
-class AbacusStructure:
-    lattice_constant_bohr: float
-    lattice_vectors: np.ndarray  # dimensionless, ROWS, in this file's lat0
-    fractional_positions: np.ndarray  # unwrapped, original atom order
-    species: tuple[str, ...]  # one label per atom, not inferred atomic numbers
-    coordinate_mode: str
-    atom_fields: tuple[tuple[str, ...], ...]  # uninterpreted trailing m/v/f/mag...
-    source: str
-    bohr_to_angstrom: float = ABACUS_BOHR_TO_ANGSTROM
-
-    @property
-    def lattice_angstrom(self):
-        return self.lattice_vectors * self.lattice_constant_bohr * self.bohr_to_angstrom
-
-    @property
-    def species_ids(self):
-        """Positive type IDs for spglib; these are NOT atomic numbers."""
-        types = {s: i + 1 for i, s in enumerate(dict.fromkeys(self.species))}
-        return np.array([types[s] for s in self.species])
 
 
 def read_structure(path, *, bohr_to_angstrom=ABACUS_BOHR_TO_ANGSTROM):
@@ -118,16 +96,9 @@ def read_structure(path, *, bohr_to_angstrom=ABACUS_BOHR_TO_ANGSTROM):
         scale = {"Cartesian": 1, "Cartesian_au": lat0[0],
                  "Cartesian_angstrom": lat0[0] * bohr_to_angstrom}[mode]
         positions = np.linalg.solve(lattice.T, (positions / scale).T).T
-    return AbacusStructure(float(lat0[0]), lattice, positions, tuple(species),
-                           mode, tuple(fields), str(path), bohr_to_angstrom)
-
-
-@dataclass(frozen=True)
-class KPointData:
-    indices: np.ndarray  # one-based spatial k labels, BEFORE spin duplication
-    fractional: np.ndarray
-    weights: np.ndarray  # raw printed values; no normalization/occupancy inference
-    source: str
+    return Structure(lattice * lat0[0] * bohr_to_angstrom, positions, tuple(species),
+                     lattice_constant_bohr=float(lat0[0]), bohr_to_angstrom=bohr_to_angstrom,
+                     coordinate_mode=mode, atom_fields=tuple(fields), source=str(path))
 
 
 def read_kpoints_info(path):

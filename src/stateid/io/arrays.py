@@ -3,7 +3,7 @@
 import numpy as np
 
 from stateid._validation import matrix, metric
-from .models import LRData
+from stateid.models import LRData
 
 
 def read_overlap_npy(path):

@@ -138,10 +138,15 @@ $$
 | 参考相位 | [`reference_determinant_characters`](../src/stateid/symmetry/exciton.py) | 式 (6)–(7)，包括 k 置换符号 |
 | 投影、检查与分解根表示 | [`analyze_tda_exciton`](../src/stateid/symmetry/exciton.py) | 式 (8)–(9)，验证轨道 sewings 的相位关系及 q=0 根的普通群关系 |
 | 数值 irrep 分解与标准命名 | [`decompose_characters`](../src/stateid/symmetry/tables.py)、[`irrep_labels`](../src/stateid/symmetry/labels.py) | 式 (9)，依操作和 character 对齐名称 |
-| 从同次 ABACUS 输出组装分析 | [`analyze_abacus_exciton`](../src/stateid/exciton_workflow.py) | 连接原生振幅、轨道窗口、几何、重叠矩阵，验证式 (10) |
+| 分析指定的激发根子空间 | [`analyze_exciton`](../src/stateid/workflows/exciton.py#L54) | 接收 `TDAData`，构造轨道变换，分解根表示并验证式 (10) |
+| 从 ABACUS 计算目录运行分析 | [`analyze_abacus_exciton`](../src/stateid/exciton_workflow.py#L12) | 调用 `AbacusReader.read_tda` 读取数据，再交给 `analyze_exciton` |
 | 读取同一求解帧的 KS 与 TDA 数据 | [`read_abacus_tda_calculation`](../src/stateid/io/abacus_calculation.py) | 为式 (2)–(4) 提供同帧的轨道、度量与全局 ph 映射 |
 
 ## 8. 运行分析
+
+在 Python 中，已有 [`TDAData`](io-formats.md#tda-输入) 时可直接调用
+`stateid.workflows.analyze_exciton(tda, roots=[[1, 2, 3]], scope="total_state")`。
+这次调用将前三个根作为一个子空间分析，并计入参考行列式的相位。
 
 命令需要 `stateid[symmetry]`，如需标准空间群标签可安装 `stateid[labels]`。准备一个 `exciton.json`，其中 `run_directory` 指向含 `STRU` 和 `OUT.<suffix>` 的 `ks-lr` 计算根目录。目录相对 JSON 文件解析。
 
@@ -165,7 +170,7 @@ OPENBLAS_NUM_THREADS=1 .venv/bin/python -m stateid.exciton_workflow \
 
 `roots` 的每个内层列表是一组共同投影的根，按文件中的一基顺序编号。选择完整多重态，分析会检查泄漏与式 (10)。`scope` 默认 `excitation_operator`，设置 `total_state` 时额外计算完整参考相位。`labels` 可选 `local`、`c3v` 或 `irrep`，标准表在激子总动量 Γ 查询。报告给出根能量、irrep 重数及逐操作 character、复本征值、闭合误差、参考相位（若已计算）和输入校验和。轨道协变、根正交、群关系和能量检查的阈值分别由对应的数值容差约束。
 
-分析需要逐 $k$ 的完整文本 WFC、实际 KPT.info、S(R)、AO 行标签、最终构型、收敛日志及 `INPUT.info`，并配对同次求解得到的振幅。命令支持标量 `nspin=1`，以及双通道 `nspin=2` 的开壳层。脚本根据 nspin、占据和该版本 `nocc`/`nvirt` 的截取方式确定 LR 窗口。独立的输入数据若已经知道实际的带标签，也可在 Python 中直接调用 `read_abacus_tda` 和投影核心。
+ABACUS 命令需要逐 $k$ 的完整文本 WFC、实际 KPT.info、S(R)、AO 行标签、最终构型、收敛日志及 `INPUT.info`，并配对同次求解得到的振幅。命令支持标量 `nspin=1`，以及双通道 `nspin=2` 的开壳层。读取器根据 nspin、占据和该版本 `nocc`/`nvirt` 的截取方式确定 LR 窗口。已知实际带标签和振幅布局时，也可在 Python 中直接调用 `read_abacus_tda` 和投影核心。
 
 对多 rank 的二维块循环文件，可在配置中增加 `distribution` 对象，字段为 `block_size`、`grid_shape`、`rank_coordinates`。后两项分别是 `[P_r,P_c]` 和按分片后缀从 1 起排列的零基 `[row,col]` 列表。填入当次运行确认的布局。已知的单 rank 文件可省略该项。
 

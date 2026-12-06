@@ -21,15 +21,16 @@ class IrrepSet:
                 for i, d in enumerate(self.matrices)}
 
 
-def spgrep_irreps(rotations, translations, kpoint, *, atol=1e-8):
+def spgrep_irreps(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8):
     """Generate complex scalar small irreps, aligned to input little-group order.
 
+    Use bloch_phase * k for the positive-exponent spgrep basis.
     Primitive cell, unitary spatial operations only. Returned matrices already
     include nonsymmorphic phases; do not multiply a second translation phase.
     No standard labels, SOC, magnetic co-reps or automatic cell changes.
     """
     positive_tolerance(atol)
-    group = find_little_group(rotations, translations, kpoint, atol=atol)
+    group = find_little_group(rotations, translations, kpoint, bloch_phase=bloch_phase, atol=atol)
     try:
         import spgrep
     except ImportError as exc:
@@ -41,13 +42,13 @@ def spgrep_irreps(rotations, translations, kpoint, *, atol=1e-8):
     canonical_t = group.translations - integer_shifts
     canonical_t[np.abs(canonical_t) < atol] = 0
     reps, mapping = spgrep.get_spacegroup_irreps_from_primitive_symmetry(
-        group.rotations, canonical_t, group.kpoint,
+        group.rotations, canonical_t, group.phase_kpoint,
         real=False, rtol=0, atol=atol)
     mapping = np.asarray(mapping)
     if sorted(mapping.tolist()) != list(range(group.order)):
         raise RuntimeError("spgrep and stateid disagree about little-group membership")
     order = np.argsort(mapping)
-    phases = np.exp(-2j * np.pi * (integer_shifts @ group.kpoint))
+    phases = np.exp(-2j * np.pi * (integer_shifts @ group.phase_kpoint))
     reps = tuple(np.asarray(rep, dtype=complex)[order] * phases[:, None, None]
                  for rep in reps)
     if sum(d.shape[1] ** 2 for d in reps) != group.order:
@@ -95,7 +96,9 @@ def analyze_little_group(coefficients, operations, reference, overlap=None, *,
             if (not np.allclose(op.kpoint, k, atol=atol, rtol=0)
                     or not np.allclose(op.mapped_kpoint, kp, atol=atol, rtol=0)):
                 raise ValueError("Bloch operation k points do not match the little group")
-            op = op.matrix
+            if op.ao_operation.basis_convention.bloch_phase != reference.group.bloch_phase:
+                raise ValueError("Bloch phase sign differs from the little-group convention")
+            op = op.matrix_at(k, atol=reference.group.atol)
         rep = project_representation(coefficients, op, overlap,
                                      operator_kind=operator_kind, atol=atol)
         if rep.ao_metric_error > atol:

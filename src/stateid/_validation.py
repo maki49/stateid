@@ -1,6 +1,23 @@
-"""Shared dense-array validation; no silent repairs of physical input."""
+"""Shared checks for configuration values and numerical inputs."""
 
 import numpy as np
+
+
+def check_keys(value, allowed, required=(), name='config'):
+    if not isinstance(value, dict):
+        raise ValueError(f'{name} must be an object')
+    unknown = value.keys() - set(allowed)
+    missing = set(required) - value.keys()
+    if unknown:
+        raise ValueError(f'{name}: unknown keys {sorted(unknown)}')
+    if missing:
+        raise ValueError(f'{name}: missing keys {sorted(missing)}')
+
+
+def positive_integer(value, name):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f'{name} must be a positive integer')
+    return value
 
 
 def positive_tolerance(value, name="atol"):
