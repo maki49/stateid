@@ -16,7 +16,7 @@
 辅助判断缺陷态、分子态及固体中局域电子态的物理身份。教程同时讲公式、适用条件
 和诊断量，而不只是文件操作。首阶段 **ABACUS-first**，数值核心与软件 IO 分离。
 
-当前版本 `0.2.0` 可识别 KS 轨道子空间的小群不可约表示，计算零总动量
+当前版本 `0.2.0` 可识别 KS 轨道子空间的小群不可约表示，计算指定动量
 Tamm–Dancoff 近似（TDA）激子的空间特征标，以及自旋守恒 TDA 激发态的 $\langle S^2\rangle$。
 
 三种分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
@@ -33,14 +33,14 @@ TDA 命令读取 ABACUS 静态计算或固定晶胞弛豫中显式选定的离�
 | FHI-aims 轨道 IO | 非相对论、非自旋极化计算的 SCF 网格 ELSI CSC 矩阵和能带路径文本矩阵 | 自旋极化和相对论计算 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
-| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、对称性闭合 k 网格上的 $q=0$ TDA 激子不可约表示、可选 IrRep 标准标签 | 有限 $q$ 激子、完整 LR、SOC/磁群 |
+| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、零动量（ABACUS）和有限动量（PySCF 或显式 sewing 矩阵）TDA 激子不可约表示、可选 IrRep 标准标签 | 完整 LR、SOC/磁群 |
 | 球谐约定 | 按标签确定 AO 顺序、可配置的实球谐与 Bloch 相位、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
 | 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
 `UnsupportedFormatError`），不会猜测矩阵顺序或用虚构数据继续计算。
 轨道工作流在显式原胞中分析一个采样 k 点，适用于标量共线自旋 LCAO 计算和 s/p/d
-轨道。激子工作流需要在空间群操作下闭合的显式 k 网格。多 k 自旋工作流要求等权、
+轨道。激子工作流需要在 $q$ 小群下闭合的显式 k 网格。多 k 自旋工作流要求等权、
 未约化的网格。[轨道输入](docs/tutorials/09-json-workflow.md) ·
 [TDA 输入与 MPI 布局](docs/exciton-symmetry.md#8-运行分析) ·
 [自旋输入](docs/excited-state-spin.md#7-使用方法)
@@ -144,6 +144,17 @@ python -m stateid.exciton_workflow exciton.json -o exciton-report.json
 
 三个最低单重激发根在 $q=0$ 共同张成一个奇宇称的三维空间表示。
 [激子推导与 LiF 计算参数](docs/exciton-symmetry.md#本地-lif-多-k-实测)
+
+对周期闭壳层 PySCF 计算，`read_pyscf_tda(td, kshift=...)` 将一个已求解的动量扇区读入
+`TDAData`，随后调用与 ABACUS 共用的 `analyze_exciton()`。两原子 LiF 示例在 Γ–X 线上得到
+二维 $E$ 和一维 $A_1$ 分支，在 X 点测得最低双重态的奇宇称。
+
+```bash
+python -m pip install -e '.[symmetry]' pyscf==2.15.1
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/pyscf_lif_finite_q.py > lif-q-report.json
+```
+
+报告列出电子和空穴的配对波矢、逐操作特征标、本征值及闭合残差。[有限动量推导及实测](docs/finite-q-exciton-symmetry.md)
 
 ### 自旋污染：NV⁻ 的 TDA 激发态
 
@@ -339,7 +350,7 @@ ABACUS 输出比较各根、参考态和目标自旋。`tda_s2` 也接受显式�
 ## 路线图与目录
 
 1. 扩展 ABACUS 格式覆盖和更高角动量的 AO 旋转。
-2. 扩展激发态分析，支持有限动量、完整 LR 响应和 SOC。
+2. 扩展激发态分析，支持完整 LR 响应和 SOC。
 3. 用完整的同构型输出验证更大 NV⁻ 模型的弛豫端点。
 4. 数据模型稳定后添加其他软件适配器。
 

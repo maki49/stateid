@@ -5,11 +5,13 @@ from dataclasses import replace
 import numpy as np
 
 from stateid._validation import matrix, metric, positive_tolerance
+from stateid.models.data import paired_electron_indices
 from stateid.symmetry.groups import real_array
 
 
-def _ordered_transitions(data, windows, nk):
-    """Map arbitrary input rows to (spin, k, occupied, virtual), virtual fastest."""
+def _ordered_transitions(calculation):
+    """Order X as (spin, hole k, occupied i, virtual a at the paired electron k)."""
+    data = calculation.data
     rows = np.asarray(data.transitions)
     if rows.shape != (len(data.x), 5) or rows.dtype.kind not in "iu":
         raise ValueError("transitions must have one integer (k, spin_h, i, spin_p, a) row per X row")
@@ -17,22 +19,26 @@ def _ordered_transitions(data, windows, nk):
     rows = rows.astype(np.intp, copy=False)
     if np.any(rows[:, 1] != rows[:, 3]):
         raise NotImplementedError("only spin-conserving TDA transitions are supported")
-    size = sum(nk * len(occ) * len(virt) for occ, virt in windows.values())
-    if size != len(rows):
-        raise ValueError("TDA amplitudes must cover the complete transition windows")
 
-    # Compute each row's destination directly. Validate indices before using
-    # them as offsets, including spin codes absent from the declared windows.
+    nk = len(calculation.kpoints_fractional)
+    size = len(rows)
     destinations = np.full(size, -1, dtype=np.intp)
     offset = 0
-    for spin, (occ, virt) in windows.items():
+    for spin in calculation.windows:
+        limits = [(occ.start, occ.stop, virt.start, virt.stop) for occ, virt in
+                  (calculation.transition_window(spin, k) for k in range(nk))]
+        i0, i1, a0, a1 = np.asarray(limits).T
+        nvirt = a1 - a0
+        starts = np.r_[0, np.cumsum((i1 - i0) * nvirt)]
         selected = rows[:, 1] == spin
         k, i, a = rows[selected][:, [0, 2, 4]].T
-        if (np.any(k >= nk) or np.any(k < 0) or np.any(i < occ.start) or np.any(i >= occ.stop)
-                or np.any(a < virt.start) or np.any(a >= virt.stop)):
+        if (np.any(k >= nk) or np.any(k < 0) or np.any(i < i0[k]) or np.any(i >= i1[k])
+                or np.any(a < a0[k]) or np.any(a >= a1[k])):
             raise ValueError("transition outside the declared k or band window")
-        destinations[selected] = offset + (k * len(occ) + i - occ.start) * len(virt) + a - virt.start
-        offset += nk * len(occ) * len(virt)
+        destinations[selected] = offset + starts[k] + (i - i0[k]) * nvirt[k] + a - a0[k]
+        offset += starts[-1]
+    if offset != size:
+        raise ValueError("TDA amplitudes must cover the complete transition windows")
     indices = np.arange(size)
     if np.array_equal(destinations, indices):
         return data
@@ -43,6 +49,23 @@ def _ordered_transitions(data, windows, nk):
     if np.any(order < 0):
         raise ValueError("each transition must occur exactly once")
     return replace(data, x=data.x[order], transitions=rows[order])
+
+
+def _per_k(value, nk):
+    if isinstance(value, tuple):
+        if len(value) != nk:
+            raise ValueError("per-k counts and band windows must match the k mesh")
+        return value
+    return (value,) * nk
+
+
+def _uniform_or_per_k(values):
+    return values[0] if all(v == values[0] for v in values) else tuple(values)
+
+
+def require_converged(data, root_numbers):
+    if data.converged is not None and not np.all(data.converged[np.asarray(root_numbers) - 1]):
+        raise ValueError("selected TDA roots did not converge")
 
 
 def prepare_tda(calculation, atol):
@@ -57,7 +80,14 @@ def prepare_tda(calculation, atol):
     if not min(x.shape) or x.shape[1] > x.shape[0]:
         raise ValueError("require at least one TDA root and no more roots than transitions")
     energies = real_array(data.energies_ev, (x.shape[1],), "energies_ev")
+    converged = data.converged
+    if converged is not None:
+        converged = np.asarray(converged)
+        if converged.shape != energies.shape or converged.dtype.kind != 'b':
+            raise ValueError("converged must have one boolean per TDA root")
     norms = np.einsum("ir,ir->r", x.conj(), x).real
+    if converged is not None:
+        norms = norms[converged]
     if not np.allclose(norms, 1, atol=atol, rtol=0):
         raise ValueError("TDA roots must have unit norm")
     if calculation.channel not in {"singlet", "triplet", "openshell"}:
@@ -73,6 +103,8 @@ def prepare_tda(calculation, atol):
         raise ValueError("require a nonempty k mesh")
     nk = len(points)
     points = real_array(points, (nk, 3), "kpoints_fractional")
+    q = real_array(calculation.q_fractional, (3,), "q_fractional")
+    electrons = paired_electron_indices(points, q, calculation.electron_k_indices)
     weights = real_array(calculation.weights, (nk,), "weights")
     if np.any(weights <= 0):
         raise ValueError("TDA requires positive k weights")
@@ -84,19 +116,19 @@ def prepare_tda(calculation, atol):
         raise ValueError("AO label count and overlap dimensions differ")
     for sk in overlaps:
         metric(sk, nao)
-    windows = {}
+    windows, occupied_counts = {}, []
     norm_error = 0.
     for spin, row in enumerate(orbitals):
-        count = counts[spin]
-        occ, virt = calculation.windows[spin]
-        if (not isinstance(count, (int, np.integer)) or isinstance(count, bool)
-                or any(not isinstance(w, range) or not w or w.step != 1 for w in (occ, virt))
-                or occ.start < 0 or occ.stop > count or virt.start < count):
-            raise ValueError("invalid occupied/virtual band windows or occupied count")
-        windows[spin] = (occ, virt)
         if len(row) != nk:
             raise ValueError("each spin must supply one coefficient matrix per k point")
-        for c, sk in zip(row, overlaps):
+        spin_counts = _per_k(counts[spin], nk)
+        occ, virt = calculation.windows[spin]
+        occ_ranges, virt_ranges = _per_k(occ, nk), _per_k(virt, nk)
+        for c, sk, count, occ, virt in zip(row, overlaps, spin_counts, occ_ranges, virt_ranges):
+            if (not isinstance(count, (int, np.integer)) or isinstance(count, bool)
+                    or any(not isinstance(w, range) or not w or w.step != 1 for w in (occ, virt))
+                    or occ.start < 0 or occ.stop > count or virt.start < count):
+                raise ValueError("invalid occupied/virtual band windows or occupied count")
             if (not isinstance(c, np.ndarray) or c.ndim != 2 or c.shape[0] != nao
                     or c.shape[1] < virt.stop or not np.all(np.isfinite(c))):
                 raise ValueError("coefficient dimensions or values disagree with the basis and windows")
@@ -104,7 +136,10 @@ def prepare_tda(calculation, atol):
             if not np.isfinite(error) or error > atol:
                 raise ValueError("raw orbitals are not S-orthonormal")
             norm_error = max(norm_error, error)
-    data = _ordered_transitions(replace(data, x=x, energies_ev=energies), windows, nk)
-    return replace(calculation, data=data, windows=windows, overlaps=overlaps,
-                   orbital_coefficients=tuple(orbitals), occupied_counts=tuple(map(int, counts)),
-                   kpoints_fractional=points, weights=weights), norm_error
+        windows[spin] = (_uniform_or_per_k(occ_ranges), _uniform_or_per_k(virt_ranges))
+        occupied_counts.append(_uniform_or_per_k(tuple(map(int, spin_counts))))
+    frame = replace(calculation, data=replace(data, x=x, energies_ev=energies, converged=converged),
+                    windows=windows, overlaps=overlaps, orbital_coefficients=tuple(orbitals),
+                    occupied_counts=tuple(occupied_counts), kpoints_fractional=points,
+                    weights=weights, q_fractional=q, electron_k_indices=electrons)
+    return replace(frame, data=_ordered_transitions(frame)), norm_error

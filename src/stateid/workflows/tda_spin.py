@@ -3,7 +3,7 @@
 import numpy as np
 
 from stateid.spin import tda_singles_s2_multik
-from ._tda import prepare_tda
+from ._tda import prepare_tda, require_converged
 
 
 def _root_indices(roots, nroots):
@@ -63,7 +63,7 @@ def _root_amplitudes(root, calculation):
 
 
 def analyze_tda_spin(calculation, *, roots=None, target_spin=None, atol=1e-5):
-    """Evaluate dimensionless S² for one-based roots in TDAData.
+    """Evaluate dimensionless S² for one-based zero-momentum roots in TDAData.
 
     Multi-k calculations require an unreduced, equally weighted mesh.
     """
@@ -72,6 +72,11 @@ def analyze_tda_spin(calculation, *, roots=None, target_spin=None, atol=1e-5):
     channel = calculation.channel
     weights = calculation.weights
     nk = len(weights)
+    if not np.array_equal(calculation.electron_k_indices, np.arange(nk)):
+        raise NotImplementedError("TDA spin analysis requires q=0 with vertical transitions")
+    if (any(isinstance(count, tuple) for count in calculation.occupied_counts)
+            or any(isinstance(bands, tuple) for window in calculation.windows.values() for bands in window)):
+        raise NotImplementedError("TDA spin analysis requires k-independent occupied counts and band windows")
     if nk > 1:
         if (calculation.unreduced is not True
                 or not np.allclose(weights, weights[0], rtol=0, atol=1e-8)):
@@ -88,8 +93,10 @@ def analyze_tda_spin(calculation, *, roots=None, target_spin=None, atol=1e-5):
     target_s2 = target * (target + 1)
     minimum_s2 = minimum * (minimum + 1)
 
+    numbers = _root_indices(roots, data.x.shape[1])
+    require_converged(data, numbers)
     results = []
-    for number in _root_indices(roots, data.x.shape[1]):
+    for number in numbers:
         alpha, beta = _root_amplitudes(data.x[:, number - 1], calculation)
         spin = tda_singles_s2_multik(cross_overlaps, alpha, beta, atol=atol)
         results.append({

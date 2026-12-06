@@ -1,4 +1,4 @@
-"""Independent checks on the zero-momentum TDA band and k transformations."""
+"""Independent checks on the TDA band and momentum transformations."""
 
 from unittest import TestCase
 
@@ -127,3 +127,127 @@ class ExcitonTests(TestCase):
             self.analyze(amplitudes=2*self.roots)
         with self.assertRaisesRegex(ValueError,'reference characters'):
             self.analyze(reference_characters=[1,1j])
+
+
+class FiniteQExcitonTests(TestCase):
+    def test_zone_boundary_anticommuting_glides(self):
+        # g=(m_y|a/2) and h=(m_x|b/2) commute modulo a-b. At q=a*/2
+        # their commutator contributes -1, requiring a two-dimensional irrep.
+        g, h = np.diag([1, -1, 1]), np.diag([-1, 1, 1])
+        q = [.5, 0, 0]
+        group = find_little_group([np.eye(3), g, h, g @ h],
+                                  [[0, 0, 0], [.5, 0, 0], [0, .5, 0], [.5, -.5, 0]], q)
+        dg, dh = np.array([[0, -1], [1, 0]]), np.diag([1, -1])
+        reference = IrrepSet(group, (np.array([np.eye(2), dg, dh, dg @ dh]),), 'analytic')
+        # Change the virtual orbital gauge; keep the reference table fixed.
+        v = np.array([[1, 1j], [1j, 1]]) / np.sqrt(2)
+        virtual = [[sewing(v.conj().T @ d @ v)] for d in reference.matrices[0]]
+        def analyze(x):
+            return analyze_tda_exciton(x, [ParticleHoleBlock(0, 's', 1, 2)], [[0, 0, 0]],
+                                       [[sewing(1)]] * 4, virtual, reference, electron_kpoints=[q])
+        result = analyze(np.eye(2)).symmetry
+        assert_allclose(result.characters, [2, 0, 0, 0], atol=1e-14)
+        left, right = [rep.matrix for rep in result.representations[1:3]]
+        assert_allclose(left @ right, -(right @ left), atol=1e-14)
+        self.assertEqual(result.match.multiplicities, {'irrep_0': 1})
+        with self.assertRaisesRegex(ValueError, 'subspace is not closed'):
+            analyze(np.eye(2)[:, :1])
+
+    def setUp(self):
+        self.q = np.array([.25, 0., 0.])
+        self.holes = np.array([[0., .25, 0.], [0., -.25, 0.]])
+        # Distinct reciprocal folding on each row, with the ph blocks
+        # deliberately listed in the reverse order of both endpoint arrays.
+        self.electrons = self.holes + self.q + [[-1, -1, 0], [2, 1, 0]]
+        self.blocks = [ParticleHoleBlock(k, 'alpha', 1, 1) for k in (1, 0)]
+        self.glide_phase = np.exp(-1j * np.pi * self.q[0])
+        self.orbital_phase = np.exp(.6j)
+        self.occupied = [[sewing(1)] * 2] * 2
+        self.virtual = [
+            [sewing(1)] * 2,
+            [sewing(self.glide_phase * phase) for phase in (self.orbital_phase,
+                                                           self.orbital_phase.conjugate())],
+        ]
+        self.reference = self.glide_reference([[0, 0, 0], [0, 0, 0]])
+
+    def glide_reference(self, shifts):
+        shifts = np.asarray(shifts)
+        rotations = [np.eye(3), np.diag([1, -1, 1])]
+        translations = np.array([[0., 0., 0.], [.5, 0., 0.]]) + shifts
+        group = find_little_group(rotations, translations, self.q)
+        phases = np.exp(-2j * np.pi * (shifts @ self.q))
+        rows = tuple((phases * [1, sign * self.glide_phase])[:, None, None]
+                     for sign in (1, -1))
+        return IrrepSet(group, rows, 'analytic glide eigenvalues')
+
+    def analyze(self, **changes):
+        inputs = dict(amplitudes=np.eye(2), blocks=self.blocks, kpoints=self.holes,
+                      occupied_maps=self.occupied, virtual_maps=self.virtual,
+                      reference=self.reference, electron_kpoints=self.electrons)
+        return analyze_tda_exciton(**(inputs | changes))
+
+    def test_complex_projective_glide_with_folded_paired_endpoints(self):
+        # The glide swaps the two pair blocks and accumulates a phase.
+        # Compare to its explicit dense action in an independent root gauge.
+        glide = self.glide_phase * np.array([[0, self.orbital_phase.conjugate()],
+                                            [self.orbital_phase, 0]])
+        root_basis = np.array([[1, 1j], [1j, 1]]) / np.sqrt(2)
+        result = self.analyze(amplitudes=root_basis)
+        matrix = result.symmetry.representations[1].matrix
+        assert_array_equal(result.kpoint_permutations, [[0, 1], [1, 0]])
+        assert_allclose(matrix, root_basis.conj().T @ glide @ root_basis, atol=1e-14)
+        # At q_x=1/4, a sign error in the transfer would give +i instead.
+        assert_allclose(matrix @ matrix, -1j * np.eye(2), atol=1e-14)
+        assert_allclose(result.symmetry.characters, [2, 0], atol=1e-14)
+        self.assertEqual(result.symmetry.match.multiplicities, {'irrep_0': 1, 'irrep_1': 1})
+
+    def test_noncanonical_representatives_with_gamma_reference(self):
+        # Shift both coset representatives, including the representative of
+        # the identity. Only the exciton receives a net translation phase.
+        reference = self.glide_reference([[1, 0, 0], [1, 0, 0]])
+        phase = np.exp(-2j * np.pi * self.q[0])
+        virtual = [[sewing(phase * block.matrix) for block in row] for row in self.virtual]
+        empty = [sewing(np.empty((0, 0)))] * 2
+        ref_maps = [[row, empty] for row in self.occupied]
+        ref_phases = reference_determinant_characters(self.holes, ref_maps, reference.group)
+        assert_allclose(ref_phases, [1, -1], atol=1e-14)
+        root = np.array([[1], [self.orbital_phase]]) / np.sqrt(2)
+        common = dict(amplitudes=root, reference=reference, virtual_maps=virtual)
+        excitation = self.analyze(**common)
+        total = self.analyze(**common, reference_characters=ref_phases)
+        assert_allclose(excitation.symmetry.characters, phase * np.array([1, self.glide_phase]),
+                        atol=1e-14)
+        assert_allclose(total.symmetry.characters, phase * np.array([1, -self.glide_phase]),
+                        atol=1e-14)
+        self.assertEqual(excitation.symmetry.match.irrep, 'irrep_0')
+        self.assertEqual(total.symmetry.match.irrep, 'irrep_1')
+        self.assertEqual(total.scope, 'total_state')
+        with self.assertRaisesRegex(ValueError, 'reference characters'):
+            self.analyze(**common, reference_characters=excitation.symmetry.characters)
+
+    def test_glide_squared_uses_the_declared_bloch_sign(self):
+        group = self.reference.group
+        negative = find_little_group(group.rotations, group.translations, self.q, bloch_phase=-1)
+        reference = IrrepSet(negative, tuple(d.conj() for d in self.reference.matrices), 'analytic')
+        virtual = [[sewing(s.matrix.conj()) for s in row] for row in self.virtual]
+        result = self.analyze(reference=reference, virtual_maps=virtual)
+        glide = result.symmetry.representations[1].matrix
+        assert_allclose(glide @ glide, 1j * np.eye(2), atol=1e-14)
+        with self.assertRaisesRegex(ValueError, "projective sewing group law"):
+            self.analyze(reference=reference)
+
+    def test_rejects_nonzero_reference_momentum_and_inconsistent_pair_data(self):
+        # A singly occupied reference at q itself has K0 != Gamma even
+        # though the one-body reference sewings obey the glide group law.
+        empty = [sewing(np.empty((0, 0)))]
+        ref_maps = [[[sewing(1)], empty], [[sewing(self.glide_phase)], empty]]
+        with self.assertRaisesRegex(ValueError, 'zero total momentum'):
+            reference_determinant_characters(self.q[None, :], ref_maps, self.reference.group)
+        with self.assertRaisesRegex(ValueError, 'explicit electron_kpoints'):
+            self.analyze(electron_kpoints=None)
+        with self.assertRaisesRegex(ValueError, 'must equal q'):
+            self.analyze(electron_kpoints=self.holes - self.q)
+        with self.assertRaisesRegex(ValueError, 'must equal q'):
+            self.analyze(electron_kpoints=self.electrons[::-1])
+        with self.assertRaisesRegex(ValueError, 'projective sewing group law'):
+            self.analyze(virtual_maps=self.occupied)

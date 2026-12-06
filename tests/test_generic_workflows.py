@@ -11,7 +11,7 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
-from stateid.models import LRData, OrbitalData, Structure, TDAData
+from stateid.models import BasisConvention, LRData, OrbitalData, Structure, TDAData
 from stateid.symmetry import AOLabel
 from stateid.workflows import analyze_exciton, analyze_orbitals, analyze_tda_spin
 
@@ -118,6 +118,42 @@ class OrbitalAnalysisTests(unittest.TestCase):
 
 
 class TDADataTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_SYMMETRY, "optional symmetry dependencies")
+    def test_finite_q_uses_electron_window_and_folded_bloch_gauge(self):
+        # Inversion returns the atom by -a, reversing each orbital's parity
+        # between Gamma and X. Gamma -> X has one ph row, X -> Gamma has four.
+        cell = Structure(orbital_inputs()["cell"].lattice_angstrom,
+                         np.array([[.5, 0, 0]]), ("X",))
+        labels = orbital_inputs()["ao_labels"]  # s, s, p shell
+        points = np.array([[0., 0, 0], [.5, 0, 0]])
+        rows = np.array([[0, 0, 0, 0, 2], [1, 0, 0, 0, 1], [1, 0, 0, 0, 2],
+                         [1, 0, 1, 0, 1], [1, 0, 1, 0, 2]])
+        order = [1, 3, 0, 2, 4]
+        data = LRData(np.eye(5)[order], None, np.arange(5.), rows[order], "TDA")
+        for sign, centers in ((1, 0), (1, 1), (-1, 1)):
+            phase = np.exp(-2j * np.pi * sign * centers * (points @ cell.fractional_positions[0]))
+            frame = TDAData(
+                data, "singlet", points, np.full(2, .5), (tuple(z * np.eye(5) for z in phase),),
+                np.array([np.eye(5)] * 2), ((1, 2),),
+                {0: ((range(1), range(2)), (range(1, 3), range(2, 3)))},
+                cell, labels, q_fractional=points[1], electron_k_indices=[1, 0],
+                basis_convention=BasisConvention(sign, centers),
+            )
+            report = analyze_exciton(frame, roots=[[1], [2, 4], [3, 5]], scope="total_state")
+            self.assertEqual(report["electron_kpoints"], points[::-1].tolist())
+            self.assertEqual(report["band_windows"][0]["virtual"], [3])
+            self.assertEqual(report["band_windows"][1]["virtual"], [2, 3])
+            for space, character in zip(report["subspaces"], (1, -2, 2)):
+                assert_allclose(inversion(space)["character"], [character, 0], atol=1e-12)
+            assert_allclose(report["reference_characters"], [[1, 0], [1, 0]], atol=1e-12)
+        with self.assertRaisesRegex(NotImplementedError, "q=0"):
+            analyze_tda_spin(frame)
+        with self.assertRaisesRegex(ValueError, "kpoint_name"):
+            analyze_exciton(frame, roots=[[1]], labels="irrep")
+        for wrong, message in ((None, "explicit"), ([0, 0], "permutation"), ([0, 1], "must equal q")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
+                analyze_exciton(replace(frame, electron_k_indices=wrong), roots=[[1]])
+
     @unittest.skipUnless(HAS_SYMMETRY, "optional symmetry dependencies")
     def test_transition_permutation_and_reference_phase(self):
         frame = tda()

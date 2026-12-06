@@ -2,6 +2,8 @@
 
 本文从 ABACUS 的 Tamm–Dancoff 近似（TDA）根振幅出发，推导如何给一组激发根赋予空间群标签。目标是总动量传递 $q=0$ 的标量、共线、自旋守恒激发。每一对电子和空穴使用同一个 $k$，激发根仍可跨越整个离散 $k$ 网格。接口区分激发算符表示与乘上参考 Slater 行列式相位后的总空间表示。
 
+有限动量的推广沿用本文的符号，分别在 $k$ 和 $k+q$ 构造两端的 sewing 矩阵，推导小群乘法与特征标，并给出独立求解器和小体系对照。[有限动量激子的空间群特征标](finite-q-exciton-symmetry.md)
+
 ## 1. 文献与适用范围
 
 - Nalabothula、Sangalli、Paleari、Reichardt 和 Wirtz 将单粒子 sewing 矩阵提升至电子–空穴积空间，再投影到 BSE 激子根。正式版 §II 的式 (4)–(5) 定义单粒子变换，§III 的式 (35)、(39)、(41) 分别给出根空间投影、有限动量因子和 character 分解。本文将电子–空穴变换应用于 LR-TDDFT TDA 的 KS 粒子–空穴空间。本地参考文件为 `ref/26B-Nalabothula.pdf`。 [Phys. Rev. B 113, 205130 (2026)](https://journals.aps.org/prb/abstract/10.1103/7h2w-ys9h) · [开放预印本](https://arxiv.org/abs/2511.21540)
@@ -138,7 +140,7 @@ $$
 | 参考相位 | [`reference_determinant_characters`](../src/stateid/symmetry/exciton.py) | 式 (6)–(7)，包括 k 置换符号 |
 | 投影、检查与分解根表示 | [`analyze_tda_exciton`](../src/stateid/symmetry/exciton.py) | 式 (8)–(9)，验证轨道 sewings 的相位关系及 q=0 根的普通群关系 |
 | 数值 irrep 分解与标准命名 | [`decompose_characters`](../src/stateid/symmetry/tables.py)、[`irrep_labels`](../src/stateid/symmetry/labels.py) | 式 (9)，依操作和 character 对齐名称 |
-| 分析指定的激发根子空间 | [`analyze_exciton`](../src/stateid/workflows/exciton.py#L54) | 接收 `TDAData`，构造轨道变换，分解根表示并验证式 (10) |
+| 分析指定的激发根子空间 | [`analyze_exciton`](../src/stateid/workflows/exciton.py#L136) | 接收 `TDAData`，构造轨道变换，分解根表示并验证式 (10) |
 | 从 ABACUS 计算目录运行分析 | [`analyze_abacus_exciton`](../src/stateid/exciton_workflow.py#L12) | 调用 `AbacusReader.read_tda` 读取数据，再交给 `analyze_exciton` |
 | 读取同一求解帧的 KS 与 TDA 数据 | [`read_abacus_tda_calculation`](../src/stateid/io/abacus_calculation.py) | 为式 (2)–(4) 提供同帧的轨道、度量与全局 ph 映射 |
 

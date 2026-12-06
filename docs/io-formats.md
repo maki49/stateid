@@ -53,7 +53,7 @@ $$
 
 ### 轨道输入
 
-[`OrbitalData`](../src/stateid/models/data.py#L20) 保存一个 k 点、一个自旋通道的轨道。
+[`OrbitalData`](../src/stateid/models/data.py#L21) 保存一个 k 点、一个自旋通道的轨道。
 `band_numbers` 按 C 的列顺序给出互不重复的正整数标签。
 下面按能带标签指定两个子空间，一个只含第 14 带，另一个包含第 15 和 16 带。
 
@@ -82,26 +82,34 @@ report = analyze_orbitals(orbitals, cell=cell, ao_labels=labels, kpoint_fraction
 
 ### TDA 输入
 
-[`analyze_exciton`](../src/stateid/workflows/exciton.py#L54) 和 [`analyze_tda_spin`](../src/stateid/workflows/tda_spin.py#L65)
-都接收 [`TDAData`](../src/stateid/models/data.py#L49) 对象。
+[`analyze_exciton`](../src/stateid/workflows/exciton.py#L136) 和 [`analyze_tda_spin`](../src/stateid/workflows/tda_spin.py#L65)
+都接收 [`TDAData`](../src/stateid/models/data.py#L51) 对象。
 它包含同一几何构型下的参考态轨道、重叠矩阵、激发窗口和跃迁振幅。
 
 - `kpoints_fractional` 和 `weights` 按相同顺序给出各 k 点的分数坐标和权重。
   `orbital_coefficients[spin][k]` 的形状为 `(nao, nband)`，`overlaps` 的形状为 `(nk, nao, nao)`。
   `singlet` 和 `triplet` 只需一套空间轨道，通道编号为 0。`openshell` 的通道 0 和 1 分别对应 α 和 β。
 - 每个通道的前 `occupied_counts[spin]` 列包含全部占据轨道，包括冻结轨道。`windows[spin]` 用两个
-  Python `range` 分别指定参与激发的连续占据列和空态列。
+  Python `range` 分别指定参与激发的连续占据列和空态列。激子分析也接受逐 $k$ 的占据数或带窗。
+  此时对应的整数或 `range` 换成按轨道网格顺序排列的元组。
+- `q_fractional` 默认是 Γ，电子和空穴逐点配对。有限 $q$ 需提供零基置换 `electron_k_indices`，
+  满足每行 $k_e-k_h\equiv q$。例如网格为 $(0,1/3,-1/3)$ 时，沿该轴的 $q=+1/3$ 对应 `[1, 2, 0]`。
 - `tda.data` 是 `LRData` 对象。`transitions` 的每行用从 0 开始的下标 `(k, spin_h, i, spin_p, a)`
-  标识 `x` 同一行的跃迁。例如，`[0, 0, 0, 0, 1]` 表示第一个 k 点上从第 1 列到第 2 列的跃迁。
-  若调整跃迁顺序，须同步调整 `transitions` 和 `x` 的行序。两个工作流都[检查跃迁表](../src/stateid/workflows/_tda.py#L11)。
+  标识 `x` 同一行的跃迁。$i$ 属于空穴点 $k$，$a$ 属于配对的电子点。例如，$q=0$ 时，
+  `[0, 0, 0, 0, 1]` 表示第一个 k 点上从第 1 列到第 2 列的跃迁。
+  若调整跃迁顺序，须同步调整 `transitions` 和 `x` 的行序。两个工作流都[检查跃迁表](../src/stateid/workflows/_tda.py#L12)。
   每个 k 点的激发窗口内只允许自旋守恒跃迁，每个跃迁须恰好出现一次。`y` 须为 `None`。
 
 激发根从 1 开始编号。对称性分析按子空间分组，自旋分析逐根计算。
 
 | 调用 | 分析对象和附加条件 |
 |---|---|
-| `analyze_exciton(tda, roots=[[1, 2]])` | 将前两根作为一个子空间分析。需要晶胞、AO 标签和对称性闭合的 k 网格。选用 `scope="total_state"` 时计入参考行列式的相位。 |
-| `analyze_tda_spin(tda, roots=[1, 2])` | 分别计算前两根的 ⟨S²⟩。可省略晶胞和 AO 标签。多 k 点时须提供等权、未约化的网格，并设置 `unreduced=True`。 |
+| `analyze_exciton(tda, roots=[[1, 2]])` | 将前两根作为一个子空间分析。需要晶胞、在 $q$ 小群下闭合的网格，以及 AO 标签或生成 AO 变换矩阵的函数。选用 `scope="total_state"` 时计入总动量为 Γ 的参考行列式相位。有限 $q$ 的 `labels="irrep"` 还需指定参考表的 `kpoint_name`。 |
+| `analyze_tda_spin(tda, roots=[1, 2])` | 分别计算前两根的 ⟨S²⟩，适用于 $q=0$ 和统一带窗。可省略晶胞和 AO 标签。多 k 点时须提供相同的占据数、等权未约化网格，并设置 `unreduced=True`。 |
+
+对运行过 `td.kernel()` 的周期 PySCF 对象，使用 `from stateid.io.pyscf import read_pyscf_tda`，
+调用 `tda = read_pyscf_tda(td, kshift=1)` 即可取得同一个模型。根编号保留求解器顺序。
+选择未收敛的根会报错。[有限动量示例](finite-q-exciton-symmetry.md#5-stateid-接口与输入)
 
 ## 从计算目录读取数据
 

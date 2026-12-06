@@ -1,4 +1,4 @@
-"""Space-group symmetry of scalar, spin-conserving, zero-momentum TDA roots."""
+"""Space-group symmetry of scalar, spin-conserving TDA roots at fixed momentum."""
 
 from dataclasses import dataclass
 from numbers import Integral
@@ -14,10 +14,11 @@ from .tables import decompose_characters
 
 @dataclass(frozen=True)
 class ParticleHoleBlock:
-    """Consecutive amplitude rows for one spin and one zero-based mesh k index.
+    """Consecutive amplitude rows for one spin and one zero-based hole k index.
 
     The complete product has the occupied index outside, the virtual index
-    inside. Block order can differ from the k-point list and is explicit.
+    inside. The electron k point has the same row index in the paired list.
+    Block order can differ from the k-point list and is explicit.
     """
     k_index: int
     spin: str | int
@@ -35,7 +36,15 @@ class ExcitonSymmetryAnalysis:
     orbital_metric_error: float
     orbital_unitarity_error: float
     orbital_group_error: float
-    kpoint_permutations: np.ndarray
+    kpoint_permutations: np.ndarray  # source-to-target pair-row indices
+
+
+def _mesh(value, name):
+    k = np.asarray(value)
+    if (k.ndim != 2 or k.shape[1] != 3 or not len(k) or k.dtype.kind not in "iuf"
+            or not np.all(np.isfinite(k))):
+        raise ValueError(f"{name} must be a nonempty finite real (nk,3) array")
+    return k.astype(float, copy=False)
 
 
 def kpoint_permutations(kpoints, group, *, atol=1e-8):
@@ -45,10 +54,7 @@ def kpoint_permutations(kpoints, group, *, atol=1e-8):
     A symmetry-reduced mesh needs an independently verified unfolding adapter.
     """
     atol = positive_tolerance(atol)
-    k = np.asarray(kpoints)
-    if (k.ndim != 2 or k.shape[1] != 3 or not len(k) or not np.isrealobj(k)
-            or not np.all(np.isfinite(k))):
-        raise ValueError("kpoints must be a nonempty finite real (nk,3) array")
+    k = _mesh(kpoints, "kpoints")
     result = np.empty((group.order, len(k)), dtype=int)
     for op_index, rotation in enumerate(group.rotations):
         targets = np.linalg.solve(rotation.T, k.T).T
@@ -68,6 +74,29 @@ def kpoint_permutations(kpoints, group, *, atol=1e-8):
     return result
 
 
+def _paired_mesh(kpoints, electron_kpoints, group):
+    """Validate both quotient actions with the same row index for each pair."""
+    holes = _mesh(kpoints, "kpoints")
+    q = group.kpoint
+    if electron_kpoints is None:
+        if not np.allclose(q, np.rint(q), atol=group.atol, rtol=0):
+            raise ValueError("finite q requires explicit electron_kpoints paired with the hole kpoints")
+        return holes, holes, kpoint_permutations(holes, group, atol=group.atol)
+
+    electrons = _mesh(electron_kpoints, "electron_kpoints")
+    if electrons.shape != holes.shape:
+        raise ValueError("electron_kpoints must match the hole kpoints row-wise")
+    delta = electrons - holes - q
+    if not np.allclose(delta, np.rint(delta), atol=group.atol, rtol=0):
+        raise ValueError("electron minus hole momentum must equal q modulo reciprocal lattice vectors (G)")
+    hole_permutations = kpoint_permutations(holes, group, atol=group.atol)
+    if not np.array_equal(holes, electrons):
+        electron_permutations = kpoint_permutations(electrons, group, atol=group.atol)
+        if not np.array_equal(hole_permutations, electron_permutations):
+            raise ValueError("hole and electron k permutations must preserve the paired rows")
+    return holes, electrons, hole_permutations
+
+
 def apply_particle_hole_sewing(amplitudes, occupied, virtual):
     """Apply D_occ* X D_virt^T to X[noccupied, nvirtual, nroots].
 
@@ -77,9 +106,7 @@ def apply_particle_hole_sewing(amplitudes, occupied, virtual):
     return np.einsum('ji,iar,ba->jbr', np.asarray(occupied).conj(), amplitudes, virtual, optimize=True)
 
 
-def _zero_momentum_group(group):
-    if not np.allclose(group.kpoint, 0, atol=group.atol, rtol=0):
-        raise ValueError("analyze zero-momentum TDA roots with the Gamma space-group reference")
+def _identity_index(group):
     return int(np.flatnonzero(np.all(group.rotations == np.eye(3), axis=(1, 2)))[0])
 
 
@@ -112,7 +139,7 @@ class _CheckedSewing:
 
 
 def _checked_sewing(maps, dimensions, target_blocks, k_indices, kpoints, group, atol, name):
-    identity = _zero_momentum_group(group)
+    identity = _identity_index(group)
     if len(maps) != group.order or any(len(row) != len(dimensions) for row in maps):
         raise ValueError(f"{name}: supply a sewing matrix for each operation and source block")
     matrices, metric_by_operation = [], []
@@ -151,8 +178,8 @@ def _checked_sewing(maps, dimensions, target_blocks, k_indices, kpoints, group, 
             if error > atol:
                 raise ValueError(f"{name}, block {source}: invalid identity sewing ({error:.3g})")
             group_error = max(group_error, float(error))
-    # Induction on generator words gives all products, with the Seitz translation
-    # cocycle evaluated at the final k. The exciton cancels this one-body phase.
+    # Induction on generator words gives all products. Evaluate the Seitz
+    # translation cocycle at the final momentum of this one-body endpoint.
     for left in _generators(group, identity):
         for right in range(group.order):
             product = group.multiplication[left, right]
@@ -175,9 +202,13 @@ def _checked_sewing(maps, dimensions, target_blocks, k_indices, kpoints, group, 
 
 def _check_reference_characters(characters, group, atol):
     phases = np.asarray(characters, dtype=complex)
-    if phases.shape != (group.order,):
-        raise ValueError("reference character requires one scalar per operation")
-    if max(representation_errors(phases[:, None, None], group)) > atol:
+    if phases.shape != (group.order,) or not np.all(np.isfinite(phases)):
+        raise ValueError("reference character requires one finite scalar per operation")
+    # K0=Gamma, so its multiplication is ordinary even for a finite-q little
+    # group. Only the exciton representation uses group.factor_system.
+    unitary = np.max(np.abs(np.abs(phases)**2 - 1))
+    law = np.max(np.abs(phases[:, None] * phases[None, :] - phases[group.multiplication]))
+    if max(unitary, law) > atol:
         raise ValueError("reference characters do not form a unitary Gamma representation")
     return phases
 
@@ -206,10 +237,12 @@ def reference_determinant_characters(kpoints, occupied_maps, group, *, atol=1e-5
     orbital map twice); use an empty (0,0) SewingMatrix for an empty block.
     The caller certifies that these are the full occupied spaces, since LR
     window metadata alone cannot establish reference occupations. A reference
-    with non-Gamma total momentum requires a different representation.
+    with non-Gamma total momentum requires a different representation. The
+    supplied group can be the finite-q subgroup, with the same Seitz
+    representatives as the excitation analysis. The reference phase obeys
+    ordinary multiplication on this subgroup because K0 is zero modulo G.
     """
     atol = positive_tolerance(atol)
-    _zero_momentum_group(group)
     permutations = kpoint_permutations(kpoints, group, atol=group.atol)
     k = np.asarray(kpoints, dtype=float)
     if (len(occupied_maps) != group.order or any(len(row) != 2 for row in occupied_maps)
@@ -232,21 +265,25 @@ def reference_determinant_characters(kpoints, occupied_maps, group, *, atol=1e-5
 
 
 def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps,
-                        reference, *, reference_characters=None, atol=1e-5):
-    """Analyze q=0 TDA roots in complete spin-conserving ph products at each k.
+                        reference, *, electron_kpoints=None, reference_characters=None, atol=1e-5):
+    """Analyze fixed-q TDA roots in complete spin-conserving ph products.
 
     amplitudes is (nph,nroots), Euclidean orthonormal in the ORIGINAL orbital
     gauge of the SewingMatrix inputs. blocks specifies consecutive ph rows.
+    kpoints lists the hole momenta. At finite q, give electron_kpoints in
+    the same row order, with k_e - k_h = q modulo G for each row. At Gamma,
+    omitting electron_kpoints uses the same k points for the two endpoints.
     Maps are operation × source block, for the same Seitz representatives as
-    the Gamma IrrepSet. Targets are inferred by k permutation and same spin.
-    Supply reference_determinant_characters(...) to include a verified Slater
-    reference phase; otherwise the result describes the excitation operator.
+    the IrrepSet at q. The two endpoint permutations must preserve the
+    pairing. The product of their one-body translation factors yields the
+    q little group's projective factor system.
+    Supply reference_determinant_characters(...) to include a verified
+    zero-momentum Slater reference phase. The default result describes the
+    excitation operator.
     """
     atol = positive_tolerance(atol)
     group = reference.group
-    _zero_momentum_group(group)
-    permutations = kpoint_permutations(kpoints, group, atol=group.atol)
-    k = np.asarray(kpoints, dtype=float)
+    holes, electrons, permutations = _paired_mesh(kpoints, electron_kpoints, group)
     x = matrix(amplitudes, 'TDA amplitudes')
     blocks = tuple(blocks)
     if not blocks or not x.shape[0] or not x.shape[1]:
@@ -257,7 +294,7 @@ def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps
             raise ValueError("expected ParticleHoleBlock entries")
         values = (block.k_index, block.noccupied, block.nvirtual)
         if (any(isinstance(v, (bool, np.bool_)) or not isinstance(v, Integral) for v in values)
-                or not 0 <= block.k_index < len(k) or min(block.noccupied, block.nvirtual) < 1):
+                or not 0 <= block.k_index < len(holes) or min(block.noccupied, block.nvirtual) < 1):
             raise ValueError("invalid ph block k index or orbital dimensions")
         key = (block.k_index, block.spin)
         if key in lookup:
@@ -281,9 +318,9 @@ def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps
         raise ValueError(f"TDA roots are not orthonormal ({norm_error:.3g})")
     k_indices = [b.k_index for b in blocks]
     occupied = _checked_sewing(occupied_maps, occupied_sizes, target_blocks,
-                               k_indices, k, group, atol, 'occupied')
+                               k_indices, holes, group, atol, 'occupied')
     virtual = _checked_sewing(virtual_maps, virtual_sizes, target_blocks,
-                              k_indices, k, group, atol, 'virtual')
+                              k_indices, electrons, group, atol, 'virtual')
     phases = (None if reference_characters is None else
               _check_reference_characters(reference_characters, group, atol))
     slices = [slice(first, last) for first, last in zip(starts[:-1], starts[1:])]
@@ -305,7 +342,7 @@ def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps
         representations.append(Representation(d, complex(np.trace(d)), closure, metric_error))
     unitary, law = representation_errors([r.matrix for r in representations], group)
     if max(unitary, law) > atol:
-        raise ValueError("TDA root representation violates unitarity or the Gamma group law")
+        raise ValueError("TDA root representation violates unitarity or the q little-group law")
     chi = np.array([r.character for r in representations])
     match = decompose_characters(chi, reference.characters, atol=atol)
     if not match.valid:

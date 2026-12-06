@@ -19,8 +19,8 @@ assumptions, and diagnostics as well as file handling. The initial focus is
 **ABACUS**, with numerical physics separated from software-specific IO.
 
 Version `0.2.0` assigns little-group irreps to KS orbital subspaces.
-It also computes spatial characters of zero-momentum Tamm–Dancoff approximation
-(TDA) excitons and evaluates $\langle S^2\rangle$ for spin-conserving TDA roots.
+It computes spatial characters of Tamm–Dancoff approximation (TDA) excitons
+at a specified momentum and evaluates $\langle S^2\rangle$ for spin-conserving TDA roots.
 
 All three analyses use the data models in `stateid.models`. You can use the
 [Python API](docs/io-formats.md#python-api) with data from any electronic
@@ -38,7 +38,7 @@ relaxations. See [Examples](#examples).
 | FHI-aims orbital IO | ELSI CSC matrices on the SCF grid and text matrices along band paths for nonrelativistic, spin-unpolarized runs | Spin-polarized and relativistic calculations |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
-| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, $q=0$ TDA exciton irreps across symmetry-closed k meshes, optional standard IrRep labels | Finite-$q$ excitons, full LR, SOC/magnetic symmetry |
+| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, TDA exciton irreps at $q=0$ (ABACUS) and finite $q$ (PySCF or explicit sewing matrices), optional standard IrRep labels | Full LR, SOC/magnetic symmetry |
 | Harmonic conventions | AO order from labels, configurable real harmonics and Bloch phases, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
 | Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
@@ -48,7 +48,7 @@ with fabricated data.
 
 The orbital workflow analyzes a sampled k point of a scalar, collinear
 LCAO calculation in an explicit primitive cell with s/p/d shells. The
-exciton workflow uses an explicit k mesh closed under the spatial group.
+exciton workflow uses an explicit k mesh closed under the little group of $q$.
 The spin workflow requires an unreduced, equal-weight mesh for multi-k
 calculations. [Orbital inputs](docs/tutorials/09-json-workflow.md) ·
 [TDA inputs and MPI layout](docs/exciton-symmetry.md#8-运行分析) ·
@@ -157,6 +157,20 @@ python -m stateid.exciton_workflow exciton.json -o exciton-report.json
 
 The lowest three singlet roots form one odd-parity spatial multiplet at
 $q=0$. [Exciton derivation and LiF inputs](docs/exciton-symmetry.md#本地-lif-多-k-实测)
+
+For finite momentum, `read_pyscf_tda(td, kshift=...)` reads one sector of a solved
+periodic restricted PySCF calculation into `TDAData`. Pass it to the same
+`analyze_exciton()` workflow used for ABACUS.
+The two-atom LiF example calculates the $E$ doublet and the one-dimensional $A_1$ branch
+along Γ–X and checks odd inversion parity for the lowest doublet at X.
+
+```bash
+python -m pip install -e '.[symmetry]' pyscf==2.15.1
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/pyscf_lif_finite_q.py > lif-q-report.json
+```
+
+The report includes the paired electron and hole momenta, each operation’s character
+and eigenvalues, and the closure residual. [Finite-momentum derivation and results](docs/finite-q-exciton-symmetry.md)
 
 ### Spin contamination in an NV⁻ TDA calculation
 
@@ -406,7 +420,7 @@ X/Y and automatic spin-multiplicity inference are unsupported. See the
 ## Roadmap and repository layout
 
 1. Extend ABACUS format coverage and AO rotations beyond s/p/d.
-2. Extend excited-state analysis to finite momentum, full LR response, and SOC.
+2. Extend excited-state analysis to full LR response and SOC.
 3. Validate the larger NV⁻ relaxation endpoints against complete matched outputs.
 4. Add other software backends as the data model stabilizes.
 
