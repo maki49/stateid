@@ -3,6 +3,7 @@
 import numpy as np
 
 from stateid.qgt import BandLinks, exciton_overlap, finite_difference_qgt
+from stateid.qgt.analytic import response_qgt
 from stateid.qgt.overlaps import MomentumMesh, TransitionBlock
 from ._tda import prepare_tda, require_converged
 
@@ -126,3 +127,25 @@ def analyze_exciton_qgt(center, neighbors, *, steps_fractional, band_links, root
         return exciton_overlap(sectors[a], sectors[b], links)
 
     return finite_difference_qgt(overlap, np.linalg.norm(physical_steps, axis=1), atol=atol)
+
+
+def analyze_analytic_exciton_qgt(hamiltonian, derivative, blocks, *, roots=(1,), eta=1.,
+                                 eigenpairs=None, solver="sum", covariant=False, atol=1e-7,
+                                 gap_atol=1e-8):
+    """Single-sector QGT from A, its derivative, and the matching product windows.
+
+    Derivative directions/units must agree with the band responses. Supply
+    ordinary ∂A by default, or explicitly mark D A as covariant. The
+    eigensystem may be supplied in the solver's original gauge; roots are
+    one-based positions in it. Otherwise diagonalize the supplied Hermitian A.
+    """
+    indices = np.asarray(roots)
+    if indices.dtype.kind not in "iu" or indices.ndim != 1 or np.any(indices < 1):
+        raise ValueError("roots must be positive one-based indices")
+    if eigenpairs is None:
+        a = np.asarray(hamiltonian)
+        if a.ndim != 2 or a.shape[0] != a.shape[1] or not np.isfinite(a).all():
+            raise ValueError("expected a finite square TDA Hamiltonian")
+        eigenpairs = np.linalg.eigh(a)
+    return response_qgt(hamiltonian, derivative, blocks, *eigenpairs, indices.astype(int) - 1,
+                        eta=eta, solver=solver, covariant=covariant, atol=atol, gap_atol=gap_atol)
