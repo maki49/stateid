@@ -6,7 +6,9 @@ the reader and constructs the models before calling the workflow.
 
 from .exciton import analyze_exciton
 from .orbitals import analyze_orbitals
+from .qgt import analyze_exciton_qgt
 from .spin_space import spin_space_references
 from .tda_spin import analyze_tda_spin
 
-__all__ = ["analyze_orbitals", "analyze_exciton", "analyze_tda_spin", "spin_space_references"]
+__all__ = ["analyze_orbitals", "analyze_exciton", "analyze_tda_spin", "spin_space_references",
+           "analyze_exciton_qgt"]

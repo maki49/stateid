@@ -175,6 +175,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/pyscf_lif_finite_q.py >
 The report includes the paired electron and hole momenta, each operation’s character
 and eigenvalues, and the closure residual. [Finite-momentum derivation and results](docs/finite-q-exciton-symmetry.md)
 
+The [exciton QGT workflow](docs/exciton-qgt.md) obtains the quantum metric and
+Berry curvature of an isolated root or root group from finite-momentum TDA
+amplitudes and ABACUS Wannier90 band overlaps.
+
 ### Spin contamination in an NV⁻ TDA calculation
 
 Save as `spin.json`. This seven-atom Γ-point model uses the first evaluated
