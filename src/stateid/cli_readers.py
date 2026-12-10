@@ -25,8 +25,8 @@ def _abacus_options(k, raw):
             raise ValueError('kpoint.fractional must be a finite three-vector')
         kf = tuple(a)
     spin = raw.get('spin','unspecified')
-    if spin not in ('unspecified','alpha','beta'):
-        raise ValueError('spin must be unspecified, alpha, or beta')
+    if spin not in ('unspecified','alpha','beta','spinor'):
+        raise ValueError('spin must be unspecified, alpha, beta, or spinor')
     verify = raw.get('verify_hamiltonian',False)
     if not isinstance(verify,bool):
         raise ValueError('verify_hamiltonian must be a boolean')

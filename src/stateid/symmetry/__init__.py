@@ -21,6 +21,7 @@ from .irreps import IrrepSet, LittleGroupAnalysis, spgrep_irreps, analyze_little
 from .labels import (IrrepLabels, c3v_labels, irrep_labels, match_irrep_labels,
                      labels_from_character_table)
 from .representation import SewingMatrix, project_sewing_matrix
+from .magnetic import analyze_magnetic_subspace, magnetic_spinor_reference, symmetry_from_moments
 from .tables import decompose_characters
 
 __all__ += ["BlochAOOperation", "bloch_from_ao_operation", "build_bloch_ao_operation",
@@ -28,7 +29,8 @@ __all__ += ["BlochAOOperation", "bloch_from_ao_operation", "build_bloch_ao_opera
             "IrrepSet", "LittleGroupAnalysis", "spgrep_irreps", "analyze_little_group",
             "IrrepLabels", "c3v_labels", "irrep_labels", "match_irrep_labels",
             "labels_from_character_table", "SewingMatrix", "project_sewing_matrix",
-            "decompose_characters"]
+            "decompose_characters", "analyze_magnetic_subspace", "magnetic_spinor_reference",
+            "symmetry_from_moments"]
 
 from .exciton import (ExcitonSymmetryAnalysis, ParticleHoleBlock, analyze_tda_exciton,
                       apply_particle_hole_sewing, kpoint_permutations,

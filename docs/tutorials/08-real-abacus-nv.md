@@ -212,5 +212,4 @@ OPENBLAS_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tests -v
 
 下一步优先接入原生 LR/TDA 的全局 ph 索引、spin/k/MPI 排列及振幅，
 并把轨道表示、参考态表示与完整 LR 根子空间连起来。
-几何磁性信息虽保留在原始文本，当前流程仅验证标量共线计算的幺正空间操作；
-不处理 SOC、反幺正磁群，也不自动换胞。
+本例验证标量共线通道的幺正操作。SOC 和反幺正磁群另有 Si 和 Fe 的实测及公式。[磁性轨道对称性](../magnetic-orbital-symmetry.md)

@@ -7,7 +7,7 @@
 - 波函数能量保留 Ry，交换 LR 能量为 eV。CSR 数值保留输入单位，不自动转换 H 的 Ry。
 - `occupations` 保留原始字段，可能包含 spin/k 权重，不自动解释为单行列式整数占据。
 - C、S、T 必须对应相同结构、离子步、k 点、AO 基与顺序。文件名不承担这些校验。
-- alpha/beta 显式传入；不根据文件名推断 spin，也不自动解释 SOC spinor。
+- 共线通道显式选 alpha/beta。ABACUS 静态 SOC 由 INPUT.info 的 nspin=4 与 lspinorb 联合确认，每个空间 AO 有相邻的上、下分量，C/S/H 共用该顺序。
 
 ## Python API
 
@@ -206,7 +206,7 @@ report = analyze_orbitals(**inputs)
 
 复数文件每个 AO 系数是相邻的 `real imag` 两个数，可跨行。
 系数与维数、连续 band 编号、有限数值均检查；支持 e/E/d/D 指数。
-二进制、一个文件内追加多波函数帧、分布式 shard 和 spinor 语义尚不支持。
+静态 SOC 的复数 WFC 使用空间 AO 优先、自旋分量相邻的行序。Orbital 表保留空间 AO，每列 C 长度及 CSR 阶数均须为标签数的两倍。二进制、文件内追加波函数帧和分片 WFC 尚不支持。[SOC 小群输入与验证](magnetic-orbital-symmetry.md)
 
 `k_cartesian` 保存头中的 ABACUS `kvec_c`，单位 **2π/lat0**。
 用 `stateid.realspace.k_cartesian_to_fractional(k_cartesian, lattice_vectors)`

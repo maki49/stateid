@@ -29,8 +29,8 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
     """
     if format not in {"auto", "gamma_text", "k_text"}:
         raise UnsupportedFormatError("supported wavefunction formats: auto, gamma_text, k_text (text only)")
-    if spin not in {"alpha", "beta", "unspecified"}:
-        raise ValueError("spin must be alpha, beta, or unspecified")
+    if spin not in {"alpha", "beta", "unspecified", "spinor"}:
+        raise ValueError("spin must be alpha, beta, unspecified, or spinor")
     try:
         lines = [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
     except UnicodeError as exc:
@@ -47,6 +47,8 @@ def read_wavefunctions(path, *, format="auto", spin="unspecified"):
         ionic_step = int(match[1])
     lines = lines[header:]
     is_complex = bool(lines and re.fullmatch(r"\d+\s+\(index of k points\)", lines[0]))
+    if spin == "spinor" and not is_complex:
+        raise UnsupportedFormatError("spinor coefficients require complex k-point WFC text")
     is_gamma = bool(lines and re.fullmatch(r"\d+\s+\(number of bands\)", lines[0]))
     if (not (is_complex or is_gamma) or (format == "gamma_text" and not is_gamma)
             or (format == "k_text" and not is_complex)):

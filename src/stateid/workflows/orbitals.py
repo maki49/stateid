@@ -1,4 +1,4 @@
-"""Little-group analysis of scalar orbitals at one sampled k point."""
+"""Little-group analysis of scalar orbitals and SOC spinors at one sampled k point."""
 
 import numpy as np
 
@@ -10,6 +10,9 @@ from stateid.symmetry import (
     spgrep_irreps, symmetry_from_structure,
 )
 from stateid.symmetry.groups import real_array
+from stateid.symmetry.magnetic import (
+    analyze_magnetic_subspace, magnetic_spinor_reference, symmetry_from_moments,
+)
 
 
 def _maxabs(a):
@@ -32,20 +35,57 @@ def _band_groups(numbers, bands):
     return chosen
 
 
+def _orbital_operations(cell, ao_labels, basis, k, ref, spinor, symprec):
+    matrices, atom_errors = [], []
+    group = ref.group
+    for i, (w, t) in enumerate(zip(group.rotations, group.translations)):
+        source = -k if spinor and group.time_reversals[i] else k
+        op = build_bloch_ao_operation(cell.fractional_positions, cell.lattice_angstrom,
+                                      cell.species, ao_labels, w, source, translation_fractional=t,
+                                      basis_convention=basis, symprec=symprec)
+        spatial = op.matrix_at(k, atol=group.atol)
+        matrices.append(np.kron(spatial, ref.spin_matrices[i]) if spinor else spatial)
+        atom_errors.append(float(np.max(op.ao_operation.atom_errors)))
+    return matrices, atom_errors
+
+
+def _operation_record(i, group, rep, atom_error):
+    anti = group.time_reversals is not None and bool(group.time_reversals[i])
+    record = dict(index=i, rotation_fractional=group.rotations[i].tolist(),
+                  translation_fractional=group.translations[i].tolist(),
+                  closure_error=rep.closure_error, ao_metric_error=rep.ao_metric_error,
+                  max_atom_error_angstrom=atom_error)
+    if group.time_reversals is not None:
+        record["antiunitary"] = anti
+    if anti:
+        square = rep.matrix @ rep.matrix.conj()
+        values = np.linalg.eigvals(square)
+        record.update(square_operation_index=int(group.multiplication[i, i]),
+                      square_eigenvalues_real=values.real.tolist(),
+                      square_eigenvalues_imag=values.imag.tolist())
+    else:
+        char, values = np.trace(rep.matrix), np.linalg.eigvals(rep.matrix)
+        record.update(character_real=char.real, character_imag=char.imag,
+                      eigenvalues_real=values.real.tolist(), eigenvalues_imag=values.imag.tolist())
+    return record
+
+
 def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
                      full_occupation=None, hamiltonian_ry=None, bands=None,
                      labels="local", kpoint_name=None, kpoint_index=None,
-                     k_weight_raw=None, metadata=None, sha256=None,
-                     atol=1e-5, symprec=1e-6, energy_tol_ry=1e-6,
+                     k_weight_raw=None, metadata=None, sha256=None, magnetic_moments=None,
+                     atol=1e-5, symprec=1e-6, mag_symprec=1e-5, energy_tol_ry=1e-6,
                      occupation_tol=1e-5, hamiltonian_tol_ry=1e-5):
-    """Analyze scalar KS orbital subspaces at one sampled k point.
+    """Analyze KS subspaces at one k. Spinor AO rows are (spatial AO, up/down).
 
     Supply OrbitalData and the matching Structure, AO labels, fractional k
     and overlap matrix. Select bands by their labels in orbitals.band_numbers.
     Automatic band edges require energies, occupations and full_occupation.
-    Supply H to check the eigen-equation and covariance.
+    Supply H to check the eigen-equation and covariance. Converged site moments
+    are signed scalars for a collinear channel and Cartesian vectors for SOC.
     """
-    tolerances = dict(atol=atol, symprec_angstrom=symprec, energy_tol_ry=energy_tol_ry,
+    tolerances = dict(atol=atol, symprec_angstrom=symprec, mag_symprec_ub=mag_symprec,
+                      energy_tol_ry=energy_tol_ry,
                       occupation_tol=occupation_tol, hamiltonian_tol_ry=hamiltonian_tol_ry)
     for key, value in tolerances.items():
         if isinstance(value, (bool, np.bool_)):
@@ -60,13 +100,20 @@ def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
             raise ValueError("irrep labels require an explicit kpoint_name")
     elif kpoint_name is not None:
         raise ValueError("kpoint_name is only applicable to irrep labels")
-    if orbitals.spin not in {"unspecified", "alpha", "beta"}:
-        raise ValueError("spin must be unspecified, alpha, or beta")
+    spinor = orbitals.spin == "spinor"
+    if orbitals.spin not in {"unspecified", "alpha", "beta", "spinor"}:
+        raise ValueError("spin must be unspecified, alpha, beta, or spinor")
+    if spinor and labels != "local":
+        raise ValueError("spinor corepresentations require labels.mode=local")
+    if magnetic_moments is not None and orbitals.spin == "unspecified":
+        raise ValueError("magnetic_moments require an explicit spin channel or spinor")
+    if magnetic_moments is None and spinor:
+        raise ValueError("SOC requires converged magnetic_moments (explicit zero vectors for nonmagnetic SOC)")
 
     k = real_array(kpoint_fractional, (3,), "kpoint_fractional")
     c = matrix(orbitals.coefficients, "coefficients")
     nao, nband = c.shape
-    if not nband or len(ao_labels) != nao or overlap is None:
+    if not nband or len(ao_labels) * (2 if spinor else 1) != nao or overlap is None:
         raise ValueError("require nonempty coefficients, matching AO labels and overlap")
     # Validate S, but keep the original entries for the raw C†SC and HC diagnostics.
     sk = matrix(overlap, "overlap")
@@ -96,14 +143,21 @@ def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
     else:
         chosen = _band_groups(numbers, bands)
 
-    w, t = symmetry_from_structure(cell.lattice_angstrom, cell.fractional_positions,
-                                   cell.species_ids, symprec=symprec)
     basis = orbitals.basis_convention
-    ref = spgrep_irreps(w, t, k, bloch_phase=basis.bloch_phase)
-    ops = [build_bloch_ao_operation(cell.fractional_positions, cell.lattice_angstrom,
-                                    cell.species, ao_labels, wg, k,
-                                    translation_fractional=tg, basis_convention=basis, symprec=symprec)
-           for wg, tg in zip(ref.group.rotations, ref.group.translations)]
+    if magnetic_moments is None:
+        w, t = symmetry_from_structure(cell.lattice_angstrom, cell.fractional_positions,
+                                       cell.species_ids, symprec=symprec)
+    else:
+        w, t, reversal = symmetry_from_moments(cell, magnetic_moments, spinor=spinor,
+                                               symprec=symprec, mag_symprec=mag_symprec)
+    if spinor:
+        ref = magnetic_spinor_reference(cell.lattice_angstrom, w, t, reversal, k,
+                                       bloch_phase=basis.bloch_phase)
+        anti = ref.group.time_reversals
+    else:
+        ref = spgrep_irreps(w, t, k, bloch_phase=basis.bloch_phase)
+        anti = np.zeros(ref.group.order, dtype=bool)
+    ops, atom_errors = _orbital_operations(cell, ao_labels, basis, k, ref, spinor, symprec)
     names = None
     if labels == "c3v":
         names = c3v_labels(ref, atol=atol)
@@ -119,41 +173,61 @@ def analyze_orbitals(orbitals, *, cell, ao_labels, kpoint_fractional, overlap,
         if _maxabs(hk - hk.conj().T) > hamiltonian_tol_ry:
             raise ValueError("H must be Hermitian")
         eigen = _maxabs(hk @ c - (sk @ c) * energies)
-        matrices = (op.matrix_at(k, atol=ref.group.atol) for op in ops)
-        covariance = max(_maxabs(b.conj().T @ hk @ b - hk) for b in matrices)
+        covariance = max(_maxabs(b.conj().T @ hk @ b - (hk.conj() if a else hk))
+                         for b, a in zip(ops, anti))
         if not (eigen <= hamiltonian_tol_ry and covariance <= hamiltonian_tol_ry):
-            raise ValueError("H/C/S consistency or Hamiltonian covariance exceeds tolerance")
+            raise ValueError(f"H/C/S consistency or Hamiltonian covariance exceeds tolerance "
+                             f"(eigen-equation {eigen:.3g} Ry, covariance {covariance:.3g} Ry)")
         checks.update(eigen_equation_maxabs_ry=eigen, hamiltonian_covariance_maxabs_ry=covariance)
 
     analyses = []
     for title, columns in chosen:
-        result = analyze_little_group(c[:, columns], ops, ref, sk, atol=atol)
-        if not result.match.valid:
-            raise ValueError(f"{title}: invalid irrep character decomposition")
-        operations = []
-        for j, (wg, tg, op, rep) in enumerate(zip(
-                ref.group.rotations, ref.group.translations, ops, result.representations)):
-            values = rep.eigenvalues
-            operations.append(dict(
-                index=j, rotation_fractional=wg.tolist(), translation_fractional=tg.tolist(),
-                character_real=rep.character.real, character_imag=rep.character.imag,
-                eigenvalues_real=values.real.tolist(), eigenvalues_imag=values.imag.tolist(),
-                closure_error=rep.closure_error, ao_metric_error=rep.ao_metric_error,
-                max_atom_error_angstrom=float(np.max(op.ao_operation.atom_errors))))
+        extra = {}
+        if spinor:
+            reps, match, counts, unitarity, law = analyze_magnetic_subspace(
+                c[:, columns], ops, ref, sk, atol=atol)
+            extra["unitary_irrep_multiplicities"] = match.multiplicities
+        else:
+            result = analyze_little_group(c[:, columns], ops, ref, sk, atol=atol)
+            reps, match = result.representations, result.match
+            counts, unitarity, law = match.multiplicities, result.unitarity_error, result.group_error
+            if not match.valid:
+                raise ValueError(f"{title}: invalid irrep character decomposition")
+        if magnetic_moments is not None and energies is not None:
+            diff = energies[columns, None] - energies[None, columns]
+            residual = max(_maxabs(diff * r.matrix) for r in reps)
+            if residual > energy_tol_ry:
+                raise ValueError(f"{title}: symmetry mixes states of different energies ({residual:.3g} Ry)")
+            extra["energy_covariance_maxabs_ry"] = residual
+        operations = [_operation_record(i, ref.group, rep, atom_errors[i]) for i, rep in enumerate(reps)]
         analyses.append(dict(
             name=title, band_numbers=numbers[columns].tolist(),
             energies_ry=None if energies is None else energies[columns].tolist(),
             occupations_raw=None if occupations is None else occupations[columns].tolist(),
-            irreps={names.labels[key] if names else key: n
-                    for key, n in result.match.multiplicities.items()},
-            local_irrep_ids=result.match.multiplicities, group_error=result.group_error,
-            unitarity_error=result.unitarity_error, character_residual=result.match.residual,
+            irreps={names.labels[key] if names else key: n for key, n in counts.items()},
+            local_irrep_ids=counts, group_error=law,
+            unitarity_error=unitarity, character_residual=match.residual, **extra,
             operations=operations,
             inversion_operation_indices=np.flatnonzero(
-                np.all(ref.group.rotations == -np.eye(3), axis=(1, 2))).tolist()))
+                ~anti & np.all(ref.group.rotations == -np.eye(3), axis=(1, 2))).tolist()))
+    details = {}
+    scope = "scalar KS orbital subspaces at one sampled k point"
+    if orbitals.spin in {"alpha", "beta"}:
+        scope = "unitary spatial little group of one collinear KS spin channel"
+        if magnetic_moments is None and hamiltonian_ry is None:
+            scope = "geometric little-group projection of one collinear spin channel; magnetic symmetry unverified"
+    if magnetic_moments is not None:
+        details["magnetic_moments_ub"] = np.asarray(magnetic_moments).tolist()
+    if spinor:
+        scope = "double-valued magnetic little group of SOC KS spinors at one sampled k point"
+        details.update(spatial_nao=len(ao_labels), spinor_row_order="spatial AO, then up/down",
+                       unitary_order=len(ref.unitary_indices), antiunitary_order=int(anti.sum()),
+                       representation_catalog={key: dict(wigner_type=value.wigner_type,
+                           dimension=value.dimension, unitary_constituents=list(value.constituents))
+                           for key, value in ref.coreps.items()})
     return dict(
         schema_version=1, task="little_group", stateid_version=__version__,
-        physical_scope="scalar KS orbital subspaces at one sampled k point",
+        physical_scope=scope, **details,
         metadata={} if metadata is None else metadata, spin=orbitals.spin,
         kpoint_index=kpoint_index, kpoint_fractional=k.tolist(), k_weight_raw=k_weight_raw,
         nao=nao, little_group_order=ref.group.order, irrep_backend=ref.backend,

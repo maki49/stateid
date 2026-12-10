@@ -1,8 +1,4 @@
-"""Unitary Seitz operations in a primitive cell; fractional column coordinates.
-
-x' = W x + t; reciprocal fractional k' = W^{-T} k. No time reversal,
-spin rotations, cell standardization, or symmetrization is inferred.
-"""
+"""Seitz cosets in a primitive cell, with explicit optional time reversal."""
 from dataclasses import dataclass
 import numpy as np
 from stateid._validation import positive_tolerance
@@ -32,33 +28,37 @@ def transform_kpoint(kpoint, rotation, *, atol=1e-8):
     return np.linalg.solve(fractional_rotation(rotation, atol=atol).T, k)
 
 
-def _operations(rotations, translations, atol):
+def _operations(rotations, translations, atol, time_reversals=None):
     values = np.asarray(rotations)
     if values.ndim != 3 or values.shape[1:] != (3, 3) or len(values) == 0:
         raise ValueError("rotations must be a nonempty (n,3,3) array")
     w = np.array([fractional_rotation(v, atol=atol) for v in values])
     t = real_array(translations, (len(w), 3), "translations")
-    if len({tuple(v.flat) for v in w}) != len(w):
+    anti = np.zeros(len(w), dtype=bool) if time_reversals is None else np.asarray(time_reversals)
+    if (anti.shape != (len(w),) or anti.dtype.kind not in "biu"
+            or not np.all((anti == 0) | (anti == 1))):
+        raise ValueError("time_reversals must supply a boolean or 0/1 per operation")
+    if len({(tuple(v.flat), a) for v, a in zip(w, anti)}) != len(w):
         raise ValueError("use primitive-cell coset representatives: repeated rotations "
                          "(centering translations or duplicate operations) are unsupported")
     return w, t
 
 
-def _products(rotations, translations, atol):
-    index = {tuple(w.flat): i for i, w in enumerate(rotations)}
+def _products(rotations, translations, anti, atol):
+    index = {(tuple(w.flat), a): i for i, (w, a) in enumerate(zip(rotations, anti))}
     size = len(rotations)
     table = np.empty((size, size), dtype=int)
     shifts = np.empty((size, size, 3), dtype=int)
     for a, wa in enumerate(rotations):
-        for b, wb in enumerate(rotations):
-            c = index.get(tuple((wa @ wb).flat))
-            if c is None:
-                raise ValueError("operations are not closed under multiplication")
-            delta = translations[a] + wa @ translations[b] - translations[c]
-            if not np.allclose(delta, np.rint(delta), atol=atol, rtol=0):
-                raise ValueError("Seitz products are not closed modulo lattice translations")
-            table[a, b] = c
-            shifts[a, b] = np.rint(delta).astype(int)
+        try:
+            table[a] = [index[tuple(w.flat), anti[a] ^ b] for w, b in
+                        zip(wa @ rotations, anti)]
+        except KeyError as exc:
+            raise ValueError("operations are not closed under multiplication") from exc
+        delta = translations[a] + translations @ wa.T - translations[table[a]]
+        if not np.allclose(delta, np.rint(delta), atol=atol, rtol=0):
+            raise ValueError("Seitz products are not closed modulo lattice translations")
+        shifts[a] = np.rint(delta).astype(int)
     return table, shifts
 
 
@@ -68,12 +68,13 @@ class LittleGroup:
     rotations: np.ndarray
     translations: np.ndarray
     kpoint: np.ndarray
-    reciprocal_shifts: np.ndarray  # W^{-T} k - k, integer for selected operations
+    reciprocal_shifts: np.ndarray  # (-1)^theta W^{-T} k - k
     multiplication: np.ndarray
     lattice_shifts: np.ndarray  # g_a g_b = {I|L_ab} g_c
-    factor_system: np.ndarray  # exp(-2 pi i bloch_phase k.L_ab)
+    factor_system: np.ndarray  # translation phase, times the double-cover sign for spinors
     atol: float
     bloch_phase: int = 1
+    time_reversals: np.ndarray | None = None
 
     @property
     def phase_kpoint(self):
@@ -85,29 +86,35 @@ class LittleGroup:
         return len(self.indices)
 
 
-def find_little_group(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8):
-    """Select W^{-T}k = k + G and construct the finite projective group law.
+def find_little_group(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8,
+                      time_reversals=None):
+    """Select (-1)^theta W^{-T}k = k + G and build the Seitz product law.
 
     Input is a complete group modulo primitive translations, with one Seitz
-    representative per rotation. Integer parts of translations are retained.
+    representative per (rotation, time reversal). Integer translations are retained.
     Geometry and electronic invariance are separate checks.
     """
     positive_tolerance(atol)
     if (isinstance(bloch_phase, bool) or not isinstance(bloch_phase, (int, np.integer))
             or bloch_phase not in (-1, 1)):
         raise ValueError("bloch_phase must be +1 or -1")
-    w, t = _operations(rotations, translations, atol)
-    _products(w, t, atol)  # reject an incomplete input group, even at generic k
+    w, t = _operations(rotations, translations, atol, time_reversals)
+    anti = np.zeros(len(w), dtype=bool) if time_reversals is None else np.asarray(time_reversals, dtype=bool)
+    full_table, full_shifts = _products(w, t, anti, atol)
     k = real_array(kpoint, (3,), "kpoint")
-    dk = np.array([np.linalg.solve(op.T, k) - k for op in w])
+    dk = np.array([(-1 if a else 1) * np.linalg.solve(op.T, k) - k for op, a in zip(w, anti)])
     selected = np.flatnonzero(np.max(abs(dk - np.rint(dk)), axis=1) <= atol)
     if not len(selected):
         raise ValueError("no identity operation in the little group")
     wl, tl = w[selected], t[selected]
-    product, shifts = _products(wl, tl, atol)
+    if len(selected) == len(w):
+        product, shifts = full_table, full_shifts
+    else:
+        product, shifts = _products(wl, tl, anti[selected], atol)
     factor = np.exp(-2j * np.pi * bloch_phase * (shifts @ k))
     return LittleGroup(selected, wl, tl, k.copy(), np.rint(dk[selected]).astype(int),
-                       product, shifts, factor, atol, bloch_phase)
+                       product, shifts, factor, atol, bloch_phase,
+                       None if time_reversals is None else anti[selected])
 
 
 def symmetry_from_structure(lattice, positions, numbers, *, symprec=1e-6):
@@ -137,14 +144,16 @@ def symmetry_from_structure(lattice, positions, numbers, *, symprec=1e-6):
 
 
 def representation_errors(matrices, group):
-    """Return (unitarity, projective multiplication) max normalized residuals."""
+    """Check D_a D_b^(*theta_a) = omega_ab D_ab and unitarity."""
     d = np.asarray(matrices, dtype=complex)
     if (d.ndim != 3 or d.shape[0] != group.order or d.shape[1] == 0
             or d.shape[1] != d.shape[2] or not np.all(np.isfinite(d))):
         raise ValueError("matrices must be finite (little_group_order, dim, dim)")
     dim = d.shape[1]
     unitary = max(np.linalg.norm(x.conj().T @ x - np.eye(dim)) for x in d) / np.sqrt(dim)
-    law = max(np.linalg.norm(d[a] @ d[b] - group.factor_system[a, b]
-                             * d[group.multiplication[a, b]])
-              for a in range(group.order) for b in range(group.order)) / np.sqrt(dim)
+    law = 0.
+    for a in range(group.order):
+        right = d.conj() if group.time_reversals is not None and group.time_reversals[a] else d
+        diff = d[a] @ right - group.factor_system[a, :, None, None] * d[group.multiplication[a]]
+        law = max(law, np.max(np.linalg.norm(diff, axis=(1, 2))) / np.sqrt(dim))
     return float(unitary), float(law)

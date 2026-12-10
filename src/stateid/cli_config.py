@@ -31,6 +31,8 @@ class LittleGroupConfig:
     hamiltonian_tol_ry: float
     output: Path | None
     source: Path
+    magnetic_moments: list | None = None
+    mag_symprec: float = 1e-5
 
 
 def load_config(path):
@@ -60,7 +62,10 @@ def load_config(path):
     reader = raw['reader'] if 'reader' in raw else detect_reader(run)
     if not isinstance(reader,str) or reader not in READERS:
         raise ValueError(f'reader must be one of {sorted(READERS)}')
-    common = required | {'reader','selection','labels','tolerances','output'}
+    common = required | {'reader','selection','labels','tolerances','output','magnetic_moments'}
+    moments = raw.get('magnetic_moments')
+    if 'magnetic_moments' in raw and (not isinstance(moments, list) or not moments):
+        raise ValueError('magnetic_moments must provide one signed moment or Cartesian vector per atom')
     options = {key:value for key,value in raw.items() if key not in common}
     _, parse_options = READERS[reader]
     reader_options = parse_options(raw['kpoint'], options)
@@ -98,7 +103,7 @@ def load_config(path):
             raise ValueError('irrep labels require an explicit kpoint_name, e.g. GM')
     elif kn is not None:
         raise ValueError('kpoint_name is only applicable to irrep labels')
-    defaults = dict(atol=1e-5,symprec=1e-6,energy_tol_ry=1e-6,
+    defaults = dict(atol=1e-5,symprec=1e-6,mag_symprec=1e-5,energy_tol_ry=1e-6,
                     occupation_tol=1e-5,hamiltonian_tol_ry=1e-5)
     tolerances = raw.get('tolerances',{})
     check_keys(tolerances,defaults,name='tolerances')
@@ -107,5 +112,5 @@ def load_config(path):
         defaults[key] = _number(value,key)
     if defaults['occupation_tol'] >= .5:
         raise ValueError('occupation_tol must be less than 0.5')
-    return LittleGroupConfig(run,reader,reader_options,mode,bands,full,lm,kn,
+    return LittleGroupConfig(run,reader,reader_options,mode,bands,full,lm,kn,magnetic_moments=moments,
         **defaults,output=resolved(raw['output']) if 'output' in raw else None,source=path)

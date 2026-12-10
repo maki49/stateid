@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ import unittest
 import numpy as np
 from numpy.testing import assert_allclose
 
+from stateid.cli import load_config, run_workflow
 from stateid.exciton_workflow import analyze_abacus_exciton
 from stateid.io import AbacusReader
 from stateid.io.abacus_calculation import read_abacus_tda_calculation
@@ -75,6 +77,54 @@ def _wfc(step):
 0 (Occupations)
 0 1
 """
+
+
+@unittest.skipUnless(importlib.util.find_spec("spgrep"), "optional spinor symmetry backend")
+class SpinorReaderTests(unittest.TestCase):
+    def test_static_soc_cli_uses_final_moments_and_interleaved_complex_wfc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            out = run / "OUT.stateid"
+            (out / "WFC").mkdir(parents=True)
+            (run / "STRU").write_text(_structure(0))
+            (out / "STRU_FINAL").write_text(_structure(0))
+            (out / "INPUT.info").write_text(
+                "INPUT_PARAMETERS\ncalculation scf\nbasis_type lcao\nnspin 4\nlspinorb 1\ngamma_only 0\n")
+            (out / "KPT.info").write_text(
+                "nkstot now = 1\nK-POINTS DIRECT COORDINATES\n"
+                "KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT\n1 0 0 0 1\n")
+            scf = ("ABACUS v3.11.0\nCommit: fixture\n#ION MOVE# 1 #ELEC ITER# 5\n"
+                   "#SCF IS CONVERGED#\n!FINAL_ETOT_IS -4 eV\n")
+            moments = "Total Magnetism (uB) x y z\n----------\n H1 0 0 1\n----------\n"
+            log = out / "running_scf.log"
+            log.write_text(scf + moments)
+            (out / "Orbital").write_text("0 H 0 0 1 s\n")
+            (out / "srg1_nao.csr").write_text(_overlap(1, 0))
+            (out / "hrs1g1_nao.csr").write_text(_overlap(1, 0).replace(
+                "# spin index", "# spin index, E_Fermi = -1.2 eV").replace("\n1 1\n", "\n(-1,0) (1,0)\n"))
+            (out / "WFC/wfk1s4g1_nao.txt").write_text(
+                "1 (index of k points)\n0 0 0\n2 (number of bands)\n2 (number of orbitals)\n"
+                "1 (band)\n-1 (Ry)\n1 (Occupations)\n0 1 0 0\n"
+                "2 (band)\n1 (Ry)\n0 (Occupations)\n0 0 1 0\n")
+            cfg = run / "soc.json"
+            raw = dict(schema_version=1, task="little_group", reader="abacus",
+                       run_directory=".", kpoint={"index": 1}, verify_hamiltonian=True)
+            cfg.write_text(json.dumps(raw))
+            result = run_workflow(load_config(cfg))
+            self.assertEqual(result["spin"], "spinor")
+            self.assertEqual((result["spatial_nao"], result["nao"]), (1, 2))
+            self.assertEqual((result["unitary_order"], result["antiunitary_order"]), (8, 8))
+            self.assertEqual(result["magnetic_moments_ub"], [[0., 0., 1.]])
+            self.assertEqual(result["band_edges"]["full_occupation_raw"], 1.)
+            self.assertIn(str(log), result["sha256"])
+            log.write_text(scf)
+            with self.assertRaisesRegex(ValueError, "magnetic_moments"):
+                run_workflow(load_config(cfg))
+            cfg.write_text(json.dumps(raw | {"magnetic_moments": [[0, 0, 1]]}))
+            self.assertEqual(run_workflow(load_config(cfg))["metadata"]["magnetic_moments_source"], "input JSON")
+            log.write_text(scf + moments.replace("H1", "He1"))
+            with self.assertRaisesRegex(ValueError, "atom order"):
+                AbacusReader().read_orbital_inputs(run, k_index=1)
 
 
 class CalculationLoaderTests(unittest.TestCase):

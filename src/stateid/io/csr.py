@@ -61,7 +61,8 @@ def _header(lines):
         meta["ionic_step"] = int(_match(r"---\s*Ionic Step\s+(\d+)\s*---", line)[1])
         _match(r"#.*", lines.pop())  # matrix description
         nspin = int(_match(r"(\d+)\s*#\s*number of spin directions", lines.pop())[1])
-        meta["spin_index"] = int(_match(r"(\d+)\s*#\s*spin index", lines.pop())[1])
+        meta["spin_index"] = int(_match(
+            r"(\d+)\s*#\s*spin index(?:,\s*E_Fermi\s*=\s*[-+.\deE]+\s+eV)?", lines.pop())[1])
         if not 1 <= meta["spin_index"] <= nspin:
             raise ValueError("invalid CSR spin index")
         size = int(_match(r"(\d+)\s*#\s*number of localized basis", lines.pop())[1])

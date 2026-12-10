@@ -1,4 +1,4 @@
-"""Load scalar KS orbitals or one synchronized ABACUS KS/TDA frame."""
+"""Load scalar or SOC KS orbitals, or one synchronized scalar ABACUS KS/TDA frame."""
 
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -177,6 +177,46 @@ def _cell_for_step(run, out, step):
     return original, cell, path
 
 
+def _converged_moments(log, species, spinor):
+    """Read only the atom-resolved Cartesian/signed table following SCF convergence."""
+    _, _, final = log.read_text().partition("#SCF IS CONVERGED#")
+    lines = final.splitlines()
+    header = ["Total", "Magnetism", "(uB)"] + (["x", "y", "z"] if spinor else [])
+    starts = [i for i, line in enumerate(lines) if line.split() == header]
+    if not starts:
+        return None
+    if len(starts) != 1:
+        raise ValueError("ambiguous final atomic magnetism tables")
+    start = starts[0] + 2
+    counts, moments = {}, []
+    for atom, element in enumerate(species):
+        counts[element] = counts.get(element, 0) + 1
+        fields = lines[start + atom].split() if start + atom < len(lines) else []
+        if len(fields) != (4 if spinor else 2) or fields[0] != f"{element}{counts[element]}":
+            raise ValueError("final atomic magnetism table disagrees with STRU atom order")
+        moments.append(list(map(float, fields[1:])) if spinor else float(fields[1]))
+    if start + len(species) >= len(lines) or set(lines[start + len(species)].strip()) != {"-"}:
+        raise ValueError("unexpected number of rows in the final atomic magnetism table")
+    if not np.all(np.isfinite(moments)):
+        raise ValueError("final atomic moments must be finite")
+    return moments
+
+
+def _orbital_csr(path, cell, nao, spin_index):
+    data = read_csr(path)
+    if data.basis_size != nao or data.spin_index not in (None, spin_index):
+        raise ValueError(f"{path}: CSR dimensions or spin index disagree with the WFC")
+    if data.format == "abacus_new" and data.ionic_step != 1:
+        raise ValueError(f"{path}: CSR header does not match the static SCF step")
+    if data.lattice_vectors is not None and not np.allclose(
+            data.lattice_vectors * data.lattice_constant_angstrom, cell.lattice_angstrom,
+            atol=1e-5, rtol=0):
+        raise ValueError("CSR/STRU physical cell mismatch")
+    if data.fractional_positions is not None:
+        _check_positions(data.species, data.fractional_positions, cell, description="CSR and STRU")
+    return data
+
+
 def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None,
                                spin="unspecified", suffix="stateid", read_hamiltonian=False,
                                full_occupation=None):
@@ -188,7 +228,7 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     run = Path(run_directory).resolve()
     out = run / f"OUT.{suffix}"
     files = [run / "STRU", out / "STRU_FINAL", out / "running_scf.log",
-             out / "INPUT.info", out / "KPT.info", out / "Orbital", out / "srg1_nao.csr"]
+             out / "INPUT.info", out / "KPT.info"]
     meta = read_scf_log(out / "running_scf.log")
     if not meta["converged"]:
         raise ValueError("SCF did not converge")
@@ -196,10 +236,18 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     if inp.get("basis_type") != "lcao" or inp.get("calculation") != "scf":
         raise ValueError("workflow requires a single LCAO SCF calculation")
     nspin = int(inp["nspin"])
-    if (nspin not in (1, 2) or inp.get("gamma_only") not in {"0", "false"}
-            or inp.get("lspinorb", "0") not in {"0", "false"}):
-        raise ValueError("workflow requires scalar nspin=1/2 and gamma_only=0 complex WFC")
-    if nspin == 1:
+    if nspin not in (1, 2, 4) or inp.get("gamma_only") not in {"0", "false"}:
+        raise ValueError("workflow requires nspin=1/2/4 and gamma_only=0 complex WFC")
+    soc = inp.get("lspinorb", "0").lower()
+    if nspin == 4:
+        if soc not in {"1", "true"}:
+            raise ValueError("nspin=4 without SOC requires a separate spin-space group analysis")
+        if spin not in {"unspecified", "spinor"}:
+            raise ValueError("nspin=4 requires the entire spinor")
+        spin, channel = "spinor", 0
+    elif soc not in {"0", "false"}:
+        raise ValueError("SOC requires nspin=4 spinor coefficients")
+    elif nspin == 1:
         if spin != "unspecified":
             raise ValueError("nspin=1 requires spin=unspecified")
         channel = 0
@@ -223,9 +271,13 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
         raise ValueError("requested k point must match exactly one sampled KPT.info row")
     ik = int(candidates[0])
     k = points.fractional[ik]
-    spin_suffix = f"s{channel + 1}" if nspin == 2 else ""
-    wfc_path = out / "WFC" / f"wfk{ik + 1}{spin_suffix}g1_nao.txt"
-    files.append(wfc_path)
+    spin_suffixes = ("s4", "") if nspin == 4 else ((f"s{channel + 1}" if nspin == 2 else ""),)
+    wfc_path = _file_variant([directory / f"wfk{ik + 1}{s}{step}_nao.txt"
+                              for directory in (out / "WFC", out) for s in spin_suffixes
+                              for step in ("g1", "")])
+    label_path = _file_variant([out / "Orbital", out / "nao.txt"])
+    sr_path = _file_variant([out / "srg1_nao.csr", out / "sr_nao.csr"])
+    files.extend((wfc_path, label_path, sr_path))
     data = read_wavefunctions(wfc_path, format="k_text", spin=spin)
     actual_k = k_cartesian_to_fractional(data.k_cartesian, cell.lattice_vectors)
     if (data.k_index != channel * len(points.indices) + ik + 1
@@ -233,24 +285,33 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
         raise ValueError("WFC k index/coordinate disagrees with metadata")
     if data.ionic_step not in (None, 1):
         raise ValueError("WFC header does not match the SCF step")
-    labels = read_ao_labels(out / "Orbital")
-    sr = read_csr(out / "srg1_nao.csr")
-    if data.coefficients.shape[0] != len(labels) or sr.basis_size != len(labels):
-        raise ValueError("C/S/AO label dimensions differ")
-    if sr.lattice_vectors is not None and not np.allclose(
-            sr.lattice_vectors * sr.lattice_constant_angstrom, cell.lattice_angstrom,
-            atol=1e-5, rtol=0):
-        raise ValueError("CSR/STRU physical cell mismatch")
+    labels = read_ao_labels(label_path)
+    nao = len(labels) * (2 if nspin == 4 else 1)
+    if data.coefficients.shape[0] != nao:
+        raise ValueError("C/AO label dimensions differ")
+    sr = _orbital_csr(sr_path, cell, nao, 1)
+    if sr.fractional_positions is not None:
+        # Preserve STRU precision in the lattice images used by the CSR/WFC writers.
+        shifts = np.rint(sr.fractional_positions - cell.fractional_positions)
+        cell = replace(cell, fractional_positions=cell.fractional_positions + shifts)
     hk = None
     if read_hamiltonian:
-        hpath = out / f"hrs{channel + 1}g1_nao.csr"
+        hpath = _file_variant([out / f"hrs{channel + 1}{step}_nao.csr" for step in ("g1", "")])
         files.append(hpath)
-        hk = read_csr(hpath).to_k(k, basis_convention=data.basis_convention)
+        hr = _orbital_csr(hpath, cell, nao, channel + 1)
+        if hr.fractional_positions is not None and not np.allclose(
+                hr.fractional_positions, cell.fractional_positions, atol=1e-7, rtol=0):
+            raise ValueError("H and S use different AO cell representatives")
+        hk = hr.to_k(k, basis_convention=data.basis_convention)
     weight = float(points.weights[ik])
     if full_occupation is None:
         full_occupation = (2 if nspin == 1 else 1) * weight
+    moments = None if nspin == 1 else _converged_moments(out / "running_scf.log", cell.species, nspin == 4)
+    if moments is not None:
+        meta["magnetic_moments_source"] = "running_scf.log final atomic magnetism (uB)"
     return dict(
         cell=cell, orbitals=data, ao_labels=labels, kpoint_fractional=k,
+        magnetic_moments=moments,
         kpoint_index=int(points.indices[ik]), k_weight_raw=weight, full_occupation=full_occupation,
         overlap=sr.to_k(k, basis_convention=data.basis_convention), hamiltonian_ry=hk,
         metadata=meta, sha256={str(path): hash_file(path) for path in files},

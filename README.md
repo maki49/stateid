@@ -33,12 +33,12 @@ relaxations. See [Examples](#examples).
 
 | Module | Implemented | Still needed |
 |---|---|---|
-| ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text | Binary, appended frames, spinor semantics |
-| ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels | Implicit cells, magnetic metadata interpretation |
+| ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text, including static SOC spinors | Binary and appended frames |
+| ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels and converged atomic moments | Implicit cells |
 | FHI-aims orbital IO | ELSI CSC matrices on the SCF grid and text matrices along band paths for nonrelativistic, spin-unpolarized runs | Spin-polarized and relativistic calculations |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
-| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, per-operation characters and spectra, TDA exciton irreps at $q=0$ (ABACUS) and finite $q$ (PySCF or explicit sewing matrices), optional standard IrRep labels | Full LR, SOC/magnetic symmetry |
+| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, double-valued magnetic corepresentations of SOC spinors, TDA exciton irreps at $q=0$ (ABACUS) and finite $q$ (PySCF or explicit sewing matrices), optional standard scalar IrRep labels | Full LR, spinor excitons, spin-space groups |
 | Harmonic conventions | AO order from labels, configurable real harmonics and Bloch phases, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
 | Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
@@ -46,9 +46,12 @@ Unsupported formats and APIs explicitly raise `NotImplementedError` (or its IO
 subclass `UnsupportedFormatError`). They do not guess matrix order or continue
 with fabricated data.
 
-The orbital workflow analyzes a sampled k point of a scalar, collinear
-LCAO calculation in an explicit primitive cell with s/p/d shells. The
-exciton workflow uses an explicit k mesh closed under the little group of $q$.
+The orbital workflow analyzes s/p/d KS states at one sampled k point in a primitive cell.
+For ABACUS SOC spinors it reads the converged site moments, reports characters of unitary operations
+and the spectra of squared antiunitary operations, and classifies the magnetic little-group corepresentations.
+[Equations, CLI input and Si/Fe results](docs/magnetic-orbital-symmetry.md)
+
+The exciton workflow uses an explicit k mesh closed under the little group of $q$.
 The spin workflow requires an unreduced, equal-weight mesh for multi-k
 calculations. [Orbital inputs](docs/tutorials/09-json-workflow.md) ·
 [TDA inputs and MPI layout](docs/exciton-symmetry.md#8-运行分析) ·

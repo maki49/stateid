@@ -264,8 +264,8 @@ IrRep 的真实集成测试包含平移原点的 P-1 和换轴的非对称型 Pc
 
 此阶段完成单电子标量 Bloch 对称性；同次 ABACUS C(k)、S(R)、H(R)、
 STRU 和 Orbital 的真实回归已完成，见[教程08](08-real-abacus-nv.md)。
-当前仍不支持自动换胞/能带折叠、spinor/double group、反幺正/磁群、ell>2 AO 旋转、
-多 k LR 的 ph 映射及完整 X/Y 根表示。多电子态标签还需要参考态表示，
+SOC 自旋旋转、反幺正操作与双值磁小群共表示的推导见[磁性轨道对称性](../magnetic-orbital-symmetry.md)。
+自动换胞、能带折叠、更高角动量 AO 和完整 X/Y 根表示仍需扩展。多电子态标签还需要参考态表示，
 自旋上标仍需要独立的自旋证据。
 
 外部接口依据：

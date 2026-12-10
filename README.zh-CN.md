@@ -28,19 +28,20 @@ TDA 命令读取 ABACUS 静态计算或固定晶胞弛豫中显式选定的离�
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
-| ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，共用解析器 | 二进制、追加帧、spinor 语义 |
-| ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital | 隐式晶胞、磁性字段解释 |
+| ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，含静态 SOC 双分量波函数 | 二进制、追加帧 |
+| ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital、收敛原子磁矩 | 隐式晶胞 |
 | FHI-aims 轨道 IO | 非相对论、非自旋极化计算的 SCF 网格 ELSI CSC 矩阵和能带路径文本矩阵 | 自旋极化和相对论计算 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
-| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、逐操作特征标与本征值、零动量（ABACUS）和有限动量（PySCF 或显式 sewing 矩阵）TDA 激子不可约表示、可选 IrRep 标准标签 | 完整 LR、SOC/磁群 |
+| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、SOC 轨道的双值磁小群共表示、零动量（ABACUS）和有限动量（PySCF 或显式 sewing 矩阵）TDA 激子不可约表示、可选标量 IrRep 标准标签 | 完整 LR、spinor 激子、自旋空间群 |
 | 球谐约定 | 按标签确定 AO 顺序、可配置的实球谐与 Bloch 相位、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
 | 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
 未实现的格式/API 会明确抛出 `NotImplementedError`（IO 使用其子类
 `UnsupportedFormatError`），不会猜测矩阵顺序或用虚构数据继续计算。
-轨道工作流在显式原胞中分析一个采样 k 点，适用于标量共线自旋 LCAO 计算和 s/p/d
-轨道。激子工作流需要在 $q$ 小群下闭合的显式 k 网格。多 k 自旋工作流要求等权、
+轨道工作流在原胞的一个采样 k 点分析 s/p/d 轨道。对 ABACUS SOC 波函数，程序按收敛原子磁矩筛选磁小群，输出幺正操作的特征标、反幺正操作的平方谱和不可约共表示。[公式、命令与 Si/Fe 实测](docs/magnetic-orbital-symmetry.md)
+
+激子工作流需要在 $q$ 小群下闭合的显式 k 网格。多 k 自旋工作流要求等权、
 未约化的网格。[轨道输入](docs/tutorials/09-json-workflow.md) ·
 [TDA 输入与 MPI 布局](docs/exciton-symmetry.md#8-运行分析) ·
 [自旋输入](docs/excited-state-spin.md#7-使用方法)

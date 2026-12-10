@@ -19,10 +19,13 @@ def run_workflow(config):
     inputs = reader().read_orbital_inputs(config.run_directory, **config.reader_options)
     if config.full_occupation is not None:
         inputs['full_occupation'] = config.full_occupation
+    if config.magnetic_moments is not None:
+        inputs['magnetic_moments'] = config.magnetic_moments
+        inputs['metadata'] = {**inputs.get('metadata', {}), 'magnetic_moments_source': 'input JSON'}
     report = analyze_orbitals(
         **inputs, bands=config.bands if config.selection == 'bands' else None,
         labels=config.labels, kpoint_name=config.kpoint_name,
-        atol=config.atol, symprec=config.symprec, energy_tol_ry=config.energy_tol_ry,
+        atol=config.atol, symprec=config.symprec, mag_symprec=config.mag_symprec, energy_tol_ry=config.energy_tol_ry,
         occupation_tol=config.occupation_tol, hamiltonian_tol_ry=config.hamiltonian_tol_ry,
     )
     report['run_directory'] = str(config.run_directory)

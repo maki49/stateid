@@ -1,4 +1,4 @@
-"""K-point, orbital and response data for scalar LCAO analyses."""
+"""K-point, KS orbital and scalar response data for LCAO analyses."""
 
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
@@ -21,6 +21,8 @@ class KPointData:
 class OrbitalData:
     """One k point and spin channel, with one band label per column.
 
+    For spin="spinor", coefficients use interleaved Cartesian spin-z components
+    (AO 1 up, AO 1 down, AO 2 up, AO 2 down, ...). S and H use the same rows.
     Energies and occupations may be None when selecting bands explicitly.
     """
 

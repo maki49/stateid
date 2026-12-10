@@ -1,5 +1,5 @@
 """Optional spgrep backend and checked scalar little-group projection."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.metadata import version
 import numpy as np
 from stateid._validation import positive_tolerance
@@ -21,13 +21,14 @@ class IrrepSet:
                 for i, d in enumerate(self.matrices)}
 
 
-def spgrep_irreps(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8):
-    """Generate complex scalar small irreps, aligned to input little-group order.
+def spgrep_irreps(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8,
+                  spinor_lattice=None):
+    """Generate unitary small irreps, double-valued for a supplied spinor lattice.
 
     Use bloch_phase * k for the positive-exponent spgrep basis.
     Primitive cell, unitary spatial operations only. Returned matrices already
     include nonsymmorphic phases; do not multiply a second translation phase.
-    No standard labels, SOC, magnetic co-reps or automatic cell changes.
+    Pass Cartesian lattice rows for the spin-1/2 lift. IDs are run-local.
     """
     positive_tolerance(atol)
     group = find_little_group(rotations, translations, kpoint, bloch_phase=bloch_phase, atol=atol)
@@ -41,13 +42,20 @@ def spgrep_irreps(rotations, translations, kpoint, *, bloch_phase=1, atol=1e-8):
     integer_shifts = np.floor(group.translations + atol).astype(int)
     canonical_t = group.translations - integer_shifts
     canonical_t[np.abs(canonical_t) < atol] = 0
-    reps, mapping = spgrep.get_spacegroup_irreps_from_primitive_symmetry(
-        group.rotations, canonical_t, group.phase_kpoint,
-        real=False, rtol=0, atol=atol)
+    if spinor_lattice is None:
+        reps, mapping = spgrep.get_spacegroup_irreps_from_primitive_symmetry(
+            group.rotations, canonical_t, group.phase_kpoint,
+            real=False, rtol=0, atol=atol)
+    else:
+        reps, spin_factor, _, mapping = spgrep.get_spacegroup_spinor_irreps_from_primitive_symmetry(
+            spinor_lattice, group.rotations, canonical_t, kpoint=group.phase_kpoint,
+            rtol=0, atol=atol)
     mapping = np.asarray(mapping)
     if sorted(mapping.tolist()) != list(range(group.order)):
         raise RuntimeError("spgrep and stateid disagree about little-group membership")
     order = np.argsort(mapping)
+    if spinor_lattice is not None:
+        group = replace(group, factor_system=group.factor_system * spin_factor[np.ix_(order, order)])
     phases = np.exp(-2j * np.pi * (integer_shifts @ group.phase_kpoint))
     reps = tuple(np.asarray(rep, dtype=complex)[order] * phases[:, None, None]
                  for rep in reps)

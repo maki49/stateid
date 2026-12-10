@@ -88,15 +88,15 @@ S_spin_01_kpt_000009.csc
 | `run_directory` | 含原始 STRU 与 `OUT.<suffix>` 的计算根目录 |
 | `suffix` | 输出目录后缀，默认 `stateid` |
 | `kpoint` | `{"index":1}` 为 KPT.info 一基行号，或 `{"fractional":[0,0,0]}`，二选一 |
-| `spin` | nspin=1 用默认 `unspecified`，nspin=2 必须显式选 `alpha` 或 `beta` |
-| `verify_hamiltonian` | 默认 false，true 时必须有对应自旋 H CSR，并检查 HC=SCε 和 B†HB=H |
+| `spin` | nspin=1 用默认 `unspecified`，nspin=2 显式选 `alpha` 或 `beta`，有 SOC 的 nspin=4 可自动识别或选 `spinor` |
+| `magnetic_moments` | 覆盖 SCF 日志中的收敛原子磁矩，按原子顺序给出有符号标量（共线）或笛卡尔三分量（SOC），单位为 μB |
+| `verify_hamiltonian` | 默认 false，true 时必须有对应自旋 H CSR，并检查 HC=SCε、幺正协变性及反幺正操作的 B†HB=H* |
 
 k 的 fractional 请求允许相差整数倒格矢，但必须唯一匹配一个采样点。实际计算使用
 KPT.info 中对应的原始 k；请求未采样位置不会插值、重算或选“最近”点。
 
-支持单步、已收敛、`calculation=scf`、`basis_type=lcao`、`gamma_only=0`、nspin=1/2
-的现代复数文本输出。选择 Γ 并不要求 `gamma_only=1`；后者的实数 WFC 集合尚未
-接入这个 workflow。需要以下文件：
+单步、已收敛的 `calculation=scf`、`basis_type=lcao`、`gamma_only=0` 输出可用此入口。
+支持标量 nspin=1/2 和有 SOC 的 nspin=4。分析 Γ 点也使用复数 WFC。以下是带步号的文件布局。
 
 ```text
 RUN/STRU
@@ -108,18 +108,19 @@ RUN/OUT.<suffix>/Orbital
 RUN/OUT.<suffix>/srg1_nao.csr
 RUN/OUT.<suffix>/WFC/wfk<k>g1_nao.txt          # nspin=1
 # 或 wfk<k>s<spin>g1_nao.txt                  # nspin=2
+# 或 wfk<k>s4g1_nao.txt                      # nspin=4 SOC
 # 可选：hrs<spin>g1_nao.csr                  # verify_hamiltonian=true
 ```
 
 只读取指定 k/spin 的 WFC，不要求其他 k 或自旋波函数文件存在。
 晶胞须为显式原胞，AO 壳层支持 s/p/d，几何与计算数据须同次同构型。
-未接入结构换胞、追加离子帧、SOC、磁群或 LR 根总态分析。
+SOC 的双值磁小群使用 `labels.mode=local`。公式、完整 JSON 和 Si/Fe 实测见[磁性轨道对称性](../magnetic-orbital-symmetry.md)。轨道入口分析单个原胞和单个静态 SCF 帧。
 
 ## 自动带边与显式子空间
 
 `band_edges` 从该 k 点的能量和占据选择局部最高占据/最低空态，并纳入能量阈值内
 全部近简并候选轨道。FHI-aims 单自旋通道的默认满占值为 2。ABACUS 的占据数来自原始 wg，默认满占值取 `2*w_k`（nspin=1）或
-`w_k`（每个 nspin=2 通道），不会从观测最大 occupation 猜尺度。
+`w_k`（每个 nspin=2 通道或 nspin=4 的单条 spinor 带）。
 
 KPT.info 权重可能被舍入，默认相对 occupation 容差为1e-5。若希望明确指定精确
 满占原始值，可使用：
@@ -154,15 +155,16 @@ KPT.info 权重可能被舍入，默认相对 occupation 容差为1e-5。若希�
 |---|---|---|
 | `atol` | 1e-5 | 原始 C†SC、投影闭合/酉性/群关系/character 容差 |
 | `symprec` | 1e-6 | 几何匹配长度，Å |
-| `energy_tol_ry` | 1e-6 | 自动边缘候选的能量间隔，Ry |
+| `mag_symprec` | 1e-5 | 磁序匹配的原子磁矩容差，μB |
+| `energy_tol_ry` | 1e-6 | 自动带边能量间隔、有磁矩输入时的能量协变容差，Ry |
 | `occupation_tol` | 1e-5 | 除以满占尺度后的 occupation 容差 |
-| `hamiltonian_tol_ry` | 1e-5 | HC−SCε 及 B†HB−H 逐元素误差，Ry |
+| `hamiltonian_tol_ry` | 1e-5 | 本征方程与幺正/反幺正哈密顿量协变的逐元素误差，Ry |
 
 报告包含实际 k、spin、标签来源、配置和数据文件的 SHA256、容差和检查结果。
 ABACUS 报告记录版本和 commit，FHI-aims 报告记录运行标识和能量零点，使用能带文本输出时还记录路径段号。
-每个子空间包含实际 band 标签、能量（Ry）、原始占据、irrep 重数，以及每个操作的
-分数坐标 W/t、character 实/虚部、复本征值实/虚部、闭合/度量及原子映射偏差。
-`inversion_operation_indices` 标识小群中的反演记录；一般 k 可能没有反演。
+每个子空间包含 band 标签、能量（Ry）、原始占据、表示重数，以及各操作的分数坐标 W/t、闭合、度量和原子映射偏差。
+幺正元有特征标和谱，反幺正元使用 `square_eigenvalues_real/imag` 报告平方的谱。
+`inversion_operation_indices` 标识小群中的幺正反演操作。
 谱是无序集合，数组项不代表原始 band，也不能将不同操作的本征值逐项拼成轨道标签。
 
 ## 调用链与职责
