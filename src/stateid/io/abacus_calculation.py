@@ -217,9 +217,32 @@ def _orbital_csr(path, cell, nao, spin_index):
     return data
 
 
+def read_abacus_magnetic_structure(run_directory, *, suffix="stateid"):
+    """Read geometry and converged vector moments without opening orbital or matrix files."""
+    run = Path(run_directory).resolve()
+    out = run / f"OUT.{suffix}"
+    log, input_info = out / "running_scf.log", out / "INPUT.info"
+    meta, params = read_scf_log(log), read_input_parameters(input_info)
+    if not meta["converged"] or params.get("calculation") != "scf":
+        raise ValueError("magnetic structure requires a converged static SCF calculation")
+    _, cell, final = _cell_for_step(run, out, None)
+    nspin = int(params["nspin"])
+    if nspin not in (1, 2, 4):
+        raise ValueError("unsupported ABACUS nspin in magnetic structure")
+    if nspin == 1:
+        moments = np.zeros((len(cell.species), 3))
+        source = "spin-unpolarized SCF"
+    else:
+        moments = _converged_moments(log, cell.species, nspin == 4)
+        if moments is not None and nspin == 2:
+            moments = np.column_stack((np.zeros((len(moments), 2)), moments))
+        source = "running_scf.log final atomic magnetism (uB)"
+    return cell, moments, source, (run / "STRU", final, input_info, log)
+
+
 def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None,
                                spin="unspecified", suffix="stateid", read_hamiltonian=False,
-                               full_occupation=None):
+                               full_occupation=None, spin_space=False):
     """Read the arguments for analyze_orbitals from one static LCAO run."""
     if (k_index is None) == (k_fractional is None):
         raise ValueError("specify exactly one of k_index and k_fractional")
@@ -239,8 +262,10 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     if nspin not in (1, 2, 4) or inp.get("gamma_only") not in {"0", "false"}:
         raise ValueError("workflow requires nspin=1/2/4 and gamma_only=0 complex WFC")
     soc = inp.get("lspinorb", "0").lower()
+    if spin_space and (nspin != 4 or soc not in {"0", "false"}):
+        raise ValueError("spin-space band projection requires nspin=4 without SOC")
     if nspin == 4:
-        if soc not in {"1", "true"}:
+        if not spin_space and soc not in {"1", "true"}:
             raise ValueError("nspin=4 without SOC requires a separate spin-space group analysis")
         if spin not in {"unspecified", "spinor"}:
             raise ValueError("nspin=4 requires the entire spinor")
@@ -307,6 +332,8 @@ def read_abacus_orbital_inputs(run_directory, *, k_index=None, k_fractional=None
     if full_occupation is None:
         full_occupation = (2 if nspin == 1 else 1) * weight
     moments = None if nspin == 1 else _converged_moments(out / "running_scf.log", cell.species, nspin == 4)
+    if nspin == 4:
+        meta["spin_orbit_coupling"] = soc in {"1", "true"}
     if moments is not None:
         meta["magnetic_moments_source"] = "running_scf.log final atomic magnetism (uB)"
     return dict(

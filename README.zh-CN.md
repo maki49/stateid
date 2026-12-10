@@ -28,12 +28,12 @@ TDA 命令读取 ABACUS 静态计算或固定晶胞弛豫中显式选定的离�
 
 | 模块 | 已实现 | 待实现 |
 |---|---|---|
-| ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，含静态 SOC 双分量波函数 | 二进制、追加帧 |
+| ABACUS 波函数 IO | 单帧 Γ 实数/多 k 复数 LCAO 文本，含有或无 SOC 的静态双分量波函数 | 二进制、追加帧 |
 | ABACUS 元数据 | 显式晶格 STRU、KPT.info、INPUT.info、静态计算和指定弛豫步的 SCF 状态/版本、Orbital、收敛原子磁矩 | 隐式晶胞 |
 | FHI-aims 轨道 IO | 非相对论、非自旋极化计算的 SCF 网格 ELSI CSC 矩阵和能带路径文本矩阵 | 自旋极化和相对论计算 |
 | 重叠矩阵 IO | 新旧文本 CSR S(R)、单/多 k 的 S(k)、NPY | 二进制与其他 CSR 方言 |
 | LR 本征矢 IO | Γ 点或显式多 k 网格的 ABACUS 原生 TDA 能量与 X、给定布局的 MPI 分片重组、`stateid_npz` v1 的 X/Y 交换格式 | 原生完整 LR X/Y 读取、MPI 布局自动识别 |
-| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、SOC 轨道的双值磁小群共表示、零动量（ABACUS）和有限动量（PySCF 或显式 sewing 矩阵）TDA 激子不可约表示、可选标量 IrRep 标准标签 | 完整 LR、spinor 激子、自旋空间群 |
+| 对称性 | Bloch s/p/d AO 变换、KS 小群不可约表示、SOC 磁小群共表示、无 SOC 自旋空间群及 IRSSG/SSGReps 双库 spinor 特征标、零动量（ABACUS）和有限动量（PySCF 或显式 sewing 矩阵）TDA 激子不可约表示、可选标量 IrRep 标准标签 | 完整 LR、spinor 激子 |
 | 球谐约定 | 按标签确定 AO 顺序、可配置的实球谐与 Bloch 相位、复/实基变换、Γ s/p/d 主动 proper/improper 及周期原子映射 | 更高 ell/Wigner D |
 | 自旋 | 非限制性 Slater 行列式及 Γ 点或等权未约化 k 网格上的自旋守恒 TDA 根的 ⟨S²⟩ | 完整 LR 的自旋响应、自旋翻转 |
 
@@ -187,6 +187,16 @@ python -m stateid.spin_workflow spin.json -o spin-report.json
 
 第一根偏离纯三重态最远，说明它含有显著的高自旋成分。
 [自旋推导与 NV⁻ 实测](docs/excited-state-spin.md#开壳层-nv-七原子模型)
+
+### 共面 Mn₃Sn 的自旋空间群
+
+示例在 JSON 中直接给出晶格、分数坐标和笛卡尔磁矩。安装 `spin-space` 可选依赖，将 `STATEID_SSGREPS_ROOT` 指向 SSGReps v0.2.0 目录后运行
+
+```bash
+python -m stateid examples/mn3sn-spin-space.json -o mn3sn-report.json
+```
+
+IRSSG 识别出自旋空间群 `194.1.6.1.P`，普通磁空间群为 `Cmc'm'`（BNS `63.463`）。在 A 点，SSGReps 的 `r1`、`r2`、`r3` 依次对应 IRSSG 的 `A2`、`A1`、`A3`，维数为 2、2、4。同一命令也支持直接从 ABACUS SCF 目录投影无 SOC 的 spinor 能带。[JSON 输入](examples/mn3sn-spin-space.json) · [安装、公式与 Fe 能带实例](docs/spin-space-groups.md)
 
 ### 用 NumPy 数组计算反演特征标和自旋期望值
 

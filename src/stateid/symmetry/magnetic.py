@@ -133,9 +133,8 @@ class MagneticSubspace(NamedTuple):
     group_error: float
 
 
-def analyze_magnetic_subspace(coefficients, operations, reference, overlap, *, atol=1e-5):
-    """Project B_g K^theta in an S-orthonormal space and decompose complete coreps."""
-    group = reference.group
+def project_spinor_subspace(coefficients, operations, group, overlap, *, atol=1e-5):
+    """Project semilinear spinor maps and require metric, closure and group-law checks."""
     coefficients = matrix(coefficients, "coefficients")
     overlap = matrix(overlap, "overlap")
     if len(operations) != group.order:
@@ -154,7 +153,14 @@ def analyze_magnetic_subspace(coefficients, operations, reference, overlap, *, a
     unitarity, law = representation_errors(d, group)
     if max(unitarity, law) > atol:
         raise ValueError("spinor subspace violates the semilinear group law or unitarity")
-    chars = np.trace(d[reference.unitary_indices], axis1=1, axis2=2)
+    return tuple(reps), unitarity, law
+
+
+def analyze_magnetic_subspace(coefficients, operations, reference, overlap, *, atol=1e-5):
+    """Project B_g K^theta in an S-orthonormal space and decompose complete coreps."""
+    reps, unitarity, law = project_spinor_subspace(
+        coefficients, operations, reference.group, overlap, atol=atol)
+    chars = [np.trace(reps[i].matrix) for i in reference.unitary_indices]
     match = decompose_characters(chars, reference.unitary_reference.characters, atol=atol)
     if not match.valid:
         raise ValueError("invalid double-valued unitary character decomposition")

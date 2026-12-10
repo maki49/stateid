@@ -33,12 +33,12 @@ relaxations. See [Examples](#examples).
 
 | Module | Implemented | Still needed |
 |---|---|---|
-| ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text, including static SOC spinors | Binary and appended frames |
+| ABACUS wavefunction IO | Single-frame Γ real and multi-k complex LCAO text, including static spinors with or without SOC | Binary and appended frames |
 | ABACUS metadata | Explicit-cell STRU, KPT.info, INPUT.info, SCF status/version for static runs and selected relaxation steps, Orbital AO labels and converged atomic moments | Implicit cells |
 | FHI-aims orbital IO | ELSI CSC matrices on the SCF grid and text matrices along band paths for nonrelativistic, spin-unpolarized runs | Spin-polarized and relativistic calculations |
 | Overlap IO | Legacy/modern text CSR S(R), single/multi-k S(k), NPY | Binary and other CSR dialects |
 | LR eigenvector IO | Native ABACUS TDA energies and X at Γ or on explicit multi-k meshes, MPI shard reconstruction with an explicit layout, `stateid_npz` v1 exchange for X/Y | Native full-LR X/Y import, automatic MPI layout discovery |
-| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, double-valued magnetic corepresentations of SOC spinors, TDA exciton irreps at $q=0$ (ABACUS) and finite $q$ (PySCF or explicit sewing matrices), optional standard scalar IrRep labels | Full LR, spinor excitons, spin-space groups |
+| Symmetry | Bloch s/p/d AO maps, KS little-group irreps, SOC magnetic corepresentations, SOC-free spin-space groups and spinor characters with IRSSG and SSGReps, TDA exciton irreps at $q=0$ (ABACUS) and finite $q$ (PySCF or explicit sewing matrices), optional standard scalar IrRep labels | Full LR, spinor excitons |
 | Harmonic conventions | AO order from labels, configurable real harmonics and Bloch phases, complex/real basis conversion, Γ s/p/d proper/improper operations and periodic atom mapping | Higher angular momentum and full Wigner D |
 | Spin | Unrestricted-determinant ⟨S²⟩ and spin-conserving TDA root analysis at Γ or on equal-weight unreduced k meshes | Full-LR spin response and spin-flip amplitudes |
 
@@ -206,6 +206,16 @@ The reference has $M_S=1$ and $\langle S^2\rangle=2.055175$ in units of $\hbar^2
 
 Root 1 has the largest deviation from the triplet value, indicating significant
 spin contamination in this $M_S=1$ model. [Spin derivation and NV⁻ validation](docs/excited-state-spin.md#开壳层-nv-七原子模型)
+
+### Spin-space groups in coplanar Mn₃Sn
+
+The example supplies lattice vectors, fractional coordinates and Cartesian site moments in JSON. With the `spin-space` extra installed and `STATEID_SSGREPS_ROOT` pointing to a v0.2.0 checkout, run
+
+```bash
+python -m stateid examples/mn3sn-spin-space.json -o mn3sn-report.json
+```
+
+IRSSG identifies spin-space group `194.1.6.1.P` and magnetic space group `Cmc'm'` (BNS `63.463`). At A, SSGReps `r1`, `r2` and `r3` match IRSSG `A2`, `A1` and `A3`, with dimensions 2, 2 and 4. The same command accepts an ABACUS SCF directory to project actual SOC-free spinor bands. [JSON input](examples/mn3sn-spin-space.json) · [Installation, conventions and Fe band example](docs/spin-space-groups.md)
 
 ### Inversion characters and spin from NumPy arrays
 

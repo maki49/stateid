@@ -206,7 +206,7 @@ report = analyze_orbitals(**inputs)
 
 复数文件每个 AO 系数是相邻的 `real imag` 两个数，可跨行。
 系数与维数、连续 band 编号、有限数值均检查；支持 e/E/d/D 指数。
-静态 SOC 的复数 WFC 使用空间 AO 优先、自旋分量相邻的行序。Orbital 表保留空间 AO，每列 C 长度及 CSR 阶数均须为标签数的两倍。二进制、文件内追加波函数帧和分片 WFC 尚不支持。[SOC 小群输入与验证](magnetic-orbital-symmetry.md)
+静态 SOC 的复数 WFC 使用空间 AO 优先、自旋分量相邻的行序。Orbital 表保留空间 AO，每列 C 长度及 CSR 阶数均须为标签数的两倍。二进制、文件内追加波函数帧和分片 WFC 尚不支持。无 SOC 的完整 spinor 采用相同行序，在 `spin_space_group` 任务中校验 `nspin=4` 与 `lspinorb=0`。[SOC 小群输入与验证](magnetic-orbital-symmetry.md) · [无 SOC 自旋空间群](spin-space-groups.md)
 
 `k_cartesian` 保存头中的 ABACUS `kvec_c`，单位 **2π/lat0**。
 用 `stateid.realspace.k_cartesian_to_fractional(k_cartesian, lattice_vectors)`

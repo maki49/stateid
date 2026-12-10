@@ -74,6 +74,26 @@ def real_harmonic_operation(rotation, ell, *, basis_convention=DEFAULT_BASIS, at
     return signs[:, None] * result * signs
 
 
+def match_periodic_sites(positions, transformed, lattice, species, symprec):
+    """Match transformed fractional sites bijectively in the Cartesian distance metric."""
+    mapping, shifts, errors = [], [], []
+    for atom, pos in enumerate(transformed):
+        delta = pos - positions
+        integers = np.rint(delta)
+        distances = np.linalg.norm((delta-integers) @ lattice, axis=1)
+        candidates = [j for j in range(len(species))
+                      if species[j] == species[atom] and distances[j] <= symprec]
+        if len(candidates) != 1:
+            raise ValueError(f"atom {atom}: periodic mapping missing or ambiguous within symprec")
+        target = candidates[0]
+        mapping.append(target)
+        shifts.append(integers[target].astype(int))
+        errors.append(distances[target])
+    if len(set(mapping)) != len(mapping):
+        raise ValueError("atom mapping is not bijective")
+    return np.array(mapping), np.array(shifts), np.array(errors)
+
+
 def build_gamma_ao_operation(fractional_positions, lattice_vectors, species, labels,
                              rotation, *, translation=None, basis_convention=DEFAULT_BASIS,
                              symprec=1e-6, atol=1e-10):
@@ -110,21 +130,7 @@ def build_gamma_ao_operation(fractional_positions, lattice_vectors, species, lab
     if shift.shape != (3,) or not np.all(np.isfinite(shift)):
         raise ValueError("translation must be a finite Cartesian 3-vector")
     transformed = (positions @ lattice @ r.T + shift) @ np.linalg.inv(lattice)
-    mapping, shifts, errors = [], [], []
-    for atom, pos in enumerate(transformed):
-        delta = pos - positions
-        integers = np.rint(delta)
-        distances = np.linalg.norm((delta-integers) @ lattice, axis=1)
-        candidates = [j for j in range(len(species))
-                      if species[j] == species[atom] and distances[j] <= symprec]
-        if len(candidates) != 1:
-            raise ValueError(f"atom {atom}: periodic mapping missing or ambiguous within symprec")
-        target = candidates[0]
-        mapping.append(target)
-        shifts.append(integers[target].astype(int))
-        errors.append(distances[target])
-    if len(set(mapping)) != len(mapping):
-        raise ValueError("atom mapping is not bijective")
+    mapping, shifts, errors = match_periodic_sites(positions, transformed, lattice, species, symprec)
     shells = {}
     for index, label in enumerate(labels):
         atom = _integer(label.atom_index, "atom_index")

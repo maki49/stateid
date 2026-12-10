@@ -5,7 +5,11 @@ import json
 from pathlib import Path
 import sys
 
-from .cli_config import LittleGroupConfig, load_config
+from .cli_config import LittleGroupConfig, SpinStructureConfig, load_config
+from .io.abacus_calculation import read_abacus_magnetic_structure
+from .io.metadata import read_structure
+from .models.structure import Structure
+from .workflows.spin_space import spin_space_references
 from .cli_readers import READERS
 from .io.reader import hash_file
 from .workflows import analyze_orbitals
@@ -13,6 +17,25 @@ from .workflows import analyze_orbitals
 
 def run_workflow(config):
     """Read the selected orbitals and retain the configuration provenance."""
+    if isinstance(config, SpinStructureConfig):
+        files = [config.source]
+        moments = config.magnetic_moments
+        source = "input JSON"
+        if config.run_directory is not None:
+            cell, calculated, origin, inputs = read_abacus_magnetic_structure(
+                config.run_directory, suffix=config.suffix)
+            files.extend(inputs)
+            if moments is None:
+                moments, source = calculated, origin
+        elif config.stru is not None:
+            cell = read_structure(config.stru)
+            files.append(config.stru)
+        else:
+            cell = Structure(**config.structure)
+        info, tables = spin_space_references(cell, moments, config.kpoints, **config.options)
+        return dict(schema_version=1, task="spin_space_group", spin_space_group=info,
+                    magnetic_moments_source=source, little_groups=[t.report for t in tables],
+                    sha256={str(f): hash_file(f) for f in files})
     if not isinstance(config, LittleGroupConfig):
         raise ValueError('unsupported workflow configuration')
     reader, _ = READERS[config.reader]
@@ -24,7 +47,7 @@ def run_workflow(config):
         inputs['metadata'] = {**inputs.get('metadata', {}), 'magnetic_moments_source': 'input JSON'}
     report = analyze_orbitals(
         **inputs, bands=config.bands if config.selection == 'bands' else None,
-        labels=config.labels, kpoint_name=config.kpoint_name,
+        labels=config.labels, kpoint_name=config.kpoint_name, spin_space=config.spin_space,
         atol=config.atol, symprec=config.symprec, mag_symprec=config.mag_symprec, energy_tol_ry=config.energy_tol_ry,
         occupation_tol=config.occupation_tol, hamiltonian_tol_ry=config.hamiltonian_tol_ry,
     )
@@ -44,9 +67,10 @@ def main(argv=None):
         output = args.output.resolve() if args.output else config.output
         rendered = json.dumps(report,indent=2,allow_nan=False)+'\n'
         if output:
-            reader, _ = READERS[config.reader]
             protected = {Path(path).resolve() for path in report['sha256']}
-            protected.update((config.run_directory/name).resolve() for name in reader.protected_filenames)
+            if config.run_directory is not None:
+                reader, _ = READERS[config.reader if isinstance(config, LittleGroupConfig) else "abacus"]
+                protected.update((config.run_directory/name).resolve() for name in reader.protected_filenames)
             if output in protected:
                 raise ValueError('output must not overwrite an analysis input file')
             output.parent.mkdir(parents=True,exist_ok=True)

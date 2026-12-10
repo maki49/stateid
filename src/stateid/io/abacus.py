@@ -115,13 +115,14 @@ class AbacusReader:
 
     def read_orbital_inputs(self, run_directory, *, k_index=None, k_fractional=None,
                             spin="unspecified", suffix="stateid", read_hamiltonian=False,
-                            full_occupation=None):
+                            full_occupation=None, spin_space=False):
         """Return keyword arguments for analyze_orbitals at one k point and spin."""
         from .abacus_calculation import read_abacus_orbital_inputs
 
         return read_abacus_orbital_inputs(
             run_directory, k_index=k_index, k_fractional=k_fractional, spin=spin,
             suffix=suffix, read_hamiltonian=read_hamiltonian, full_occupation=full_occupation,
+            spin_space=spin_space,
         )
 
     def read_tda(self, run_directory, *, channel, suffix="stateid", step=None,

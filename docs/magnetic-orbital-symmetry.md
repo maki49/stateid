@@ -130,4 +130,4 @@ ABACUS 输入使用 `nspin 4`、`lspinorb 1`、`gamma_only 0`、`out_wfc_lcao 1`
 
 Si 用两原子原胞、全相对论 `Si_ONCV_PBE_FR-1.1.upf`、`Si_gga_6au_100Ry_2s2p1d.orb`、$2^3$ Γ 中心网格、80 Ry 和 $48^3$ 电荷 FFT 网格，后者与金刚石的四分之一平移相容。Fe 用单原子 bcc 原胞、Dojo-NC-FR `Fe.upf`、$4^3$ 网格和 90 Ry。Fe 的 SCF 和后处理使用同一套基，从 8 bohr DZP 轨道中选取完整 $4s2p2d$ 壳层，按金属能带编号显式选带。两体系均设置 `symmetry -1`。Si 和 Fe 在 $\Gamma$ 的最大 $H$ 协变残差分别为 $6.5\times10^{-10}$ Ry 和 $8.7\times10^{-13}$ Ry 以内。所列 $\Gamma$ 子空间的最大闭合残差均低于 $2\times10^{-9}$。这些数值用于复现对称性检验。
 
-原生 spinor 入口目前覆盖 ABACUS 静态 SOC LCAO，空间壳层支持 s/p/d。FHI-aims 原生接口、自旋守恒 TDA 激子和 $\langle S^2\rangle$ 各自沿用其标量输入约定。无 SOC 的非共线磁序需要单独的自旋空间群实现。只有一个共线通道且既无磁矩又无 $H$ 时，兼容接口会将结果标明为未经磁序验证的几何投影。[JSON 轨道工作流](tutorials/09-json-workflow.md)
+原生 spinor 入口目前覆盖 ABACUS 静态 SOC LCAO，空间壳层支持 s/p/d。FHI-aims 原生接口、自旋守恒 TDA 激子和 $\langle S^2\rangle$ 各自沿用其标量输入约定。无 SOC 的完整 spinor 使用 `spin_space_group` 任务，对独立自旋旋转生成 IRSSG 和 SSGReps 两套共表示标签。只有一个共线通道且既无磁矩又无 $H$ 时，兼容接口会将结果标明为未经磁序验证的几何投影。[JSON 轨道工作流](tutorials/09-json-workflow.md) · [无 SOC 自旋空间群](spin-space-groups.md)

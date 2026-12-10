@@ -41,9 +41,10 @@ class CharacterMatch:
         return " + ".join(name if n == 1 else f"{n}{name}" for name, n in self.multiplicities.items())
 
 
-def decompose_characters(characters, reference_characters, *, weights=None, atol=1e-5):
+def decompose_characters(characters, reference_characters, *, weights=None, squared_norms=None, atol=1e-5):
     """Decompose against named reference characters, without forcing a match.
 
+    squared_norms allows the 1/2/4 restriction norms of complete Wigner coreps.
     Default: one value per operation. Optional positive integer weights allow
     class representatives. All rows must describe the same ordered operations,
     same Seitz representatives, k and factor system. Character compatibility
@@ -64,10 +65,14 @@ def decompose_characters(characters, reference_characters, *, weights=None, atol
             or np.any(w <= 0) or np.any(w != np.rint(w))):
         raise ValueError("weights must be positive integer class sizes")
     w = w / w.sum()
-    if not np.allclose((rows.conj() * w) @ rows.T, np.eye(len(rows)),
+    norms = np.ones(len(rows)) if squared_norms is None else np.asarray(squared_norms)
+    if norms.shape != (len(rows),) or not np.isin(norms, (1, 2, 4)).all():
+        raise ValueError("expected one squared restriction norm (1, 2 or 4) per row")
+    if not np.allclose((rows.conj() * w) @ rows.T, np.diag(norms),
                        atol=atol, rtol=0):
-        raise ValueError("reference characters must be mutually orthonormal")
-    raw = rows.conj() @ (w * chi)
+        raise ValueError("reference characters must be mutually orthonormal" if squared_norms is None
+                         else "reference characters have inconsistent orthogonality or squared norms")
+    raw = (rows.conj() @ (w * chi)) / norms
     rounded = np.rint(raw.real)
     residual = float(np.max(np.abs(chi - rounded @ rows)))
     valid = bool(np.all(np.abs(raw - rounded) <= atol)

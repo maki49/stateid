@@ -13,7 +13,7 @@ from numpy.testing import assert_allclose
 from stateid.cli import load_config, run_workflow
 from stateid.exciton_workflow import analyze_abacus_exciton
 from stateid.io import AbacusReader
-from stateid.io.abacus_calculation import read_abacus_tda_calculation
+from stateid.io.abacus_calculation import read_abacus_magnetic_structure, read_abacus_tda_calculation
 from stateid.models import BasisConvention, LRData, Structure, TDAData
 from stateid.spin_workflow import analyze_abacus_tda_spin
 from stateid.workflows import analyze_exciton, analyze_tda_spin
@@ -77,6 +77,26 @@ def _wfc(step):
 0 (Occupations)
 0 1
 """
+
+
+class MagneticStructureTests(unittest.TestCase):
+    def test_structure_only_reads_final_signed_moment_without_wavefunctions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            out = run / "OUT.stateid"
+            out.mkdir()
+            (run / "STRU").write_text(_structure(0))
+            (out / "STRU_FINAL").write_text(_structure(0))
+            (out / "INPUT.info").write_text("INPUT_PARAMETERS\ncalculation scf\nnspin 2\n")
+            (out / "running_scf.log").write_text(
+                "ABACUS v3.11.0\nCommit: fixture\n#ION MOVE# 1 #ELEC ITER# 5\n"
+                "#SCF IS CONVERGED#\n!FINAL_ETOT_IS -4 eV\n"
+                "Total Magnetism (uB)\n----------\n H1 -1.25\n----------\n")
+            cell, moments, source, files = read_abacus_magnetic_structure(run)
+            self.assertEqual(cell.species, ("H",))
+            assert_allclose(moments, [[0., 0., -1.25]])
+            self.assertIn("final", source)
+            self.assertEqual({p.name for p in files}, {"STRU", "STRU_FINAL", "INPUT.info", "running_scf.log"})
 
 
 @unittest.skipUnless(importlib.util.find_spec("spgrep"), "optional spinor symmetry backend")
