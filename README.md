@@ -21,8 +21,10 @@ assumptions, and diagnostics as well as file handling. The initial focus is
 Version `0.2.0` assigns little-group irreps to KS orbital subspaces.
 It computes spatial characters of Tamm–Dancoff approximation (TDA) excitons
 at a specified momentum and evaluates $\langle S^2\rangle$ for spin-conserving TDA roots.
+It also computes orbital Zeeman shifts and the $g$ factor of a bright exciton doublet
+in a fixed-kernel approximation. [Derivation and ABACUS example](docs/exciton-zeeman.md)
 
-All three analyses use the data models in `stateid.models`. You can use the
+These analyses use the data models in `stateid.models`. You can use the
 [Python API](docs/io-formats.md#python-api) with data from any electronic
 structure code that meets the input requirements.
 The orbital command selects FHI-aims if the run directory contains `geometry.in`
@@ -180,6 +182,30 @@ Berry curvature of an isolated root or root group from finite-momentum TDA
 amplitudes and ABACUS Wannier90 band overlaps, or from a single sector's
 nonorthogonal AO and TDA response. The [benchmark](examples/exciton_qgt.py)
 compares both methods on periodic H₂ and a two-dimensional interacting model.
+
+### Orbital Zeeman splitting of an exciton doublet
+
+The [periodic H₃⁺ fixture](tests/fixtures/zeeman_h3/) includes KS velocities and
+two degenerate singlet roots from one ABACUS run. The velocity reader checks
+the crystal, k order and KS gauge against the TDA reference.
+
+```python
+from stateid.io import AbacusReader, read_abacus_velocity
+from stateid.workflows import analyze_exciton_zeeman
+
+run = "tests/fixtures/zeeman_h3"
+frame = AbacusReader().read_tda(run, channel="singlet")
+energies, velocities = read_abacus_velocity(f"{run}/librpa.d", frame)
+result = analyze_exciton_zeeman(frame, energies, velocities, roots=[1, 2])
+print(result.slopes, result.g_factor)  # [-0.24863387  0.24863387]  0.49726773...
+```
+
+The sign follows the circular absorption channels for a field along $+z$.
+For a closed-shell pyabacus-call calculation, use
+`stateid.io.read_pyabacus_velocity(ground, frame)` to compute the KS velocities
+in memory without a LibRPA export. The same velocities can be reused across
+finite-$q$ sectors, where the projection gives the unsigned splitting.
+[Magnetic moments, optical transitions and finite-$q$ inputs](docs/exciton-zeeman.md)
 
 ### Spin contamination in an NV⁻ TDA calculation
 

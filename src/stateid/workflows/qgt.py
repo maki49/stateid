@@ -5,25 +5,7 @@ import numpy as np
 from stateid.qgt import BandLinks, exciton_overlap, finite_difference_qgt
 from stateid.qgt.analytic import response_qgt
 from stateid.qgt.overlaps import MomentumMesh, TransitionBlock
-from ._tda import prepare_tda, require_converged
-
-
-def _selected_roots(frame, roots, atol, gap_atol_ev):
-    indices = np.asarray(roots)
-    x = frame.data.x
-    if (indices.ndim != 1 or not len(indices) or indices.dtype.kind not in "iu"
-            or min(indices) < 1 or max(indices) > x.shape[1] or len(set(indices)) != len(indices)):
-        raise ValueError("roots must be distinct one-based root numbers in every sector")
-    require_converged(frame.data, indices)
-    indices = indices.astype(int) - 1
-    selected = x[:, indices]
-    if not np.allclose(selected.conj().T @ selected, np.eye(len(indices)), atol=atol, rtol=0):
-        raise ValueError("selected root group is not orthonormal")
-    others = np.setdiff1d(np.arange(x.shape[1]), indices)
-    energies = frame.data.energies_ev
-    if others.size and np.min(abs(energies[indices, None] - energies[others])) <= gap_atol_ev:
-        raise ValueError("selected root group cuts an unresolved exciton degeneracy")
-    return selected
+from ._tda import prepare_tda, selected_roots, transition_blocks
 
 
 def _common_reference(center, frame, mesh, atol):
@@ -49,15 +31,7 @@ def _common_reference(center, frame, mesh, atol):
 
 
 def _sector_blocks(frame, q, relative, eta, mesh, amplitudes):
-    # prepare_tda puts the transition rows in spin, hole k, occupied, virtual order.
-    chunks = {}
-    offset = 0
-    for spin in frame.windows:
-        for k in range(len(frame.weights)):
-            occ, virt = frame.transition_window(spin, k)
-            end = offset + len(occ) * len(virt)
-            chunks[spin, k] = (occ, virt, amplitudes[offset:end].reshape(len(occ), len(virt), -1))
-            offset = end
+    chunks = transition_blocks(frame, amplitudes)
     blocks, weights = [], []
     for point in relative:
         hole = point - (1 - eta) * q
@@ -103,7 +77,7 @@ def analyze_exciton_qgt(center, neighbors, *, steps_fractional, band_links, root
     else:
         raise ValueError("coordinates must be fractional, or cartesian with a cell in Angstrom")
     mesh = MomentumMesh(center.kpoints_fractional)
-    selected = _selected_roots(center, roots, atol, gap_atol_ev)
+    selected = selected_roots(center, roots, atol, gap_atol_ev)
     central, weights = _sector_blocks(center, q0, relative, eta, mesh, selected)
     sectors = {0: central}
     for i, (step, pair) in enumerate(zip(steps, neighbors), 1):
@@ -117,7 +91,7 @@ def analyze_exciton_qgt(center, neighbors, *, steps_fractional, band_links, root
                 raise ValueError("neighbor q does not match the specified central-difference step")
             mesh = MomentumMesh(frame.kpoints_fractional)
             _common_reference(center, frame, mesh, atol)
-            selected = _selected_roots(frame, roots, atol, gap_atol_ev)
+            selected = selected_roots(frame, roots, atol, gap_atol_ev)
             blocks, block_weights = _sector_blocks(frame, unfolded, relative, eta, mesh, selected)
             if not np.allclose(block_weights, weights, rtol=0, atol=1e-10):
                 raise ValueError("relative k weights differ between sectors")

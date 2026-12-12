@@ -1,4 +1,4 @@
-"""Common validation and transition indexing for the two TDA workflows."""
+"""Common validation and transition indexing for TDA workflows."""
 
 from dataclasses import replace
 
@@ -66,6 +66,38 @@ def _uniform_or_per_k(values):
 def require_converged(data, root_numbers):
     if data.converged is not None and not np.all(data.converged[np.asarray(root_numbers) - 1]):
         raise ValueError("selected TDA roots did not converge")
+
+
+def selected_roots(frame, roots, atol, gap_atol_ev):
+    """Select an orthonormal group isolated from the rest of the supplied spectrum."""
+    indices = np.asarray(roots)
+    x = frame.data.x
+    if (indices.ndim != 1 or not len(indices) or indices.dtype.kind not in "iu"
+            or min(indices) < 1 or max(indices) > x.shape[1] or len(set(indices)) != len(indices)):
+        raise ValueError("roots must be distinct one-based root numbers in every sector")
+    require_converged(frame.data, indices)
+    indices = indices.astype(int) - 1
+    selected = x[:, indices]
+    if not np.allclose(selected.conj().T @ selected, np.eye(len(indices)), atol=atol, rtol=0):
+        raise ValueError("selected root group is not orthonormal")
+    others = np.setdiff1d(np.arange(x.shape[1]), indices)
+    energies = frame.data.energies_ev
+    if others.size and np.min(abs(energies[indices, None] - energies[others])) <= gap_atol_ev:
+        raise ValueError("selected root group cuts an unresolved exciton degeneracy")
+    return selected
+
+
+def transition_blocks(frame, amplitudes):
+    """Split canonical rows into (occupied, virtual, root) views by spin and hole k."""
+    chunks = {}
+    offset = 0
+    for spin in frame.windows:
+        for k in range(len(frame.weights)):
+            occ, virt = frame.transition_window(spin, k)
+            end = offset + len(occ) * len(virt)
+            chunks[spin, k] = (occ, virt, amplitudes[offset:end].reshape(len(occ), len(virt), -1))
+            offset = end
+    return chunks
 
 
 def prepare_tda(calculation, atol):

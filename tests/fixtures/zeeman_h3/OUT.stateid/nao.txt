@@ -1,0 +1,12 @@
+  #io    spec    l    m    z  sym
+    0       H    0    0    1              s
+    1       H    0    0    1              s
+    2       H    0    0    1              s
+
+
+  #io =Orbital index in supercell
+#spec =Atomic species label
+   #l =Angular mumentum quantum number
+   #m =Magnetic quantum number
+   #z =Zeta index of orbital
+ #sym =Symmetry name of real orbital
