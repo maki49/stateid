@@ -18,8 +18,12 @@
 
 当前版本 `0.2.0` 可识别 KS 轨道子空间的小群不可约表示，计算指定动量
 Tamm–Dancoff 近似（TDA）激子的空间特征标，以及自旋守恒 TDA 激发态的 $\langle S^2\rangle$。
+固定电子–空穴核时，可从 ABACUS 速度矩阵计算激子轨道 Zeeman 斜率和亮双重态的 $g$ 因子。
+闭壳层计算可用 `stateid.io.read_pyabacus_velocity(ground, frame)` 在内存中取得速度矩阵，
+供同一基态的多个 $q$ 扇区复用，无需导出 LibRPA 文件。
+[推导、光学跃迁矩和有限动量算例](docs/exciton-zeeman.md)
 
-三种分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
+这些分析共用 `stateid.models` 中的数据模型。将不同第一性原理程序的输出转换为这些模型后，
 即可调用 [Python 接口](docs/io-formats.md#python-api)。
 轨道分析命令根据计算目录自动选择读取器。目录中有 `geometry.in` 时使用 FHI-aims，否则使用 ABACUS。
 也可以在 JSON 中将 `reader` 显式设为 `"aims"` 或 `"abacus"`，覆盖自动选择。

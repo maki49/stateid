@@ -1,0 +1,30 @@
+# ABACUS version: v3.11.0-beta13
+# Written at 2026-12-12 02:12:56
+# RELAX STEP 1 (FINAL), Energy: 0.00000000 eV
+# Stress (kbar): N/A N/A N/A
+# Stress (kbar): N/A N/A N/A
+# Stress (kbar): N/A N/A N/A
+# NOTE: stress not computed (cal_stress=0); forces not computed (cal_force=0); per-atom f fields omitted intentionally
+ATOMIC_SPECIES
+H   1.0080 H_ONCV_PBE-1.0.upf upf201
+
+NUMERICAL_ORBITAL
+H_gga_6au_60Ry_1s.orb
+
+LATTICE_CONSTANT
+1.8897268778 # in Bohr (= 1 Angstrom); lattice vectors below are in Angstrom
+
+LATTICE_VECTORS # in Angstrom
+5.2917699999999996 0.0000000000000000 0.0000000000000000
+-2.6458849999999998 4.5828072509843780 0.0000000000000000
+0.0000000000000000 0.0000000000000000 5.2917699999999996
+
+ATOMIC_POSITIONS
+Cartesian_angstrom # positions in Angstrom
+
+H #label
+0.0000 #magnetism (default, overridden by per-atom mag below)
+3 #number of atoms
+3.1750620000 1.5276024170 2.6458850000 m 0 0 0
+2.3812965000 1.9858831421 2.6458850000 m 0 0 0
+2.3812965000 1.0693216919 2.6458850000 m 0 0 0
