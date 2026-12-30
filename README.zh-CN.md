@@ -161,6 +161,20 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/pyscf_lif_finite_q.py >
 
 报告列出电子和空穴的配对波矢、逐操作特征标、本征值及闭合残差。[有限动量推导及实测](docs/finite-q-exciton-symmetry.md)
 
+### LiF 的光学和单声子选择定则
+
+[示例](examples/lif_phonon_selection.py)用[仓内的 ABACUS 轨道、TDA 振幅和位移力](tests/fixtures/lif_phonons/)
+计算激子间声子散射的独立耦合数，并给出直接光跃迁和声子辅助光跃迁的允许偏振。
+
+```bash
+python -m pip install -e '.[phonons,labels]'  # phonopy 需要 Python >= 3.11
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/lif_phonon_selection.py
+```
+
+L 点最低激子双重态经第 3–4 支声子允许平行和垂直 [111] 的偏振，经第 6 支只允许垂直偏振。
+已有部分声子模时，可直接将本征矢列交给 `analyze_phonon_modes`，无需安装 phonopy 或重算力常数。
+[相位约定、部分模输入与选择定则](docs/phonon-selection-rules.md)
+
 ### 自旋污染：NV⁻ 的 TDA 激发态
 
 保存为 `spin.json`。这个七原子 Γ 点模型选取弛豫中第一个已求值构型，

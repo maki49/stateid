@@ -6,6 +6,7 @@ from numbers import Integral
 import numpy as np
 
 from stateid._validation import matrix, positive_tolerance
+from stateid.models import Structure
 from .groups import representation_errors
 from .irreps import LittleGroupAnalysis
 from .representation import Representation, SewingMatrix
@@ -37,6 +38,11 @@ class ExcitonSymmetryAnalysis:
     orbital_unitarity_error: float
     orbital_group_error: float
     kpoint_permutations: np.ndarray  # source-to-target pair-row indices
+    # The TDAData workflow also knows the primitive cell and root spectrum.
+    cell: Structure | None = None
+    roots: tuple[int, ...] = ()
+    energies_ev: np.ndarray | None = None
+    energy_commutator_maxabs_ev: float | None = None
 
 
 def _mesh(value, name):
@@ -265,7 +271,8 @@ def reference_determinant_characters(kpoints, occupied_maps, group, *, atol=1e-5
 
 
 def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps,
-                        reference, *, electron_kpoints=None, reference_characters=None, atol=1e-5):
+                        reference, *, electron_kpoints=None, reference_characters=None,
+                        cell=None, atol=1e-5):
     """Analyze fixed-q TDA roots in complete spin-conserving ph products.
 
     amplitudes is (nph,nroots), Euclidean orthonormal in the ORIGINAL orbital
@@ -279,7 +286,8 @@ def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps
     q little group's projective factor system.
     Supply reference_determinant_characters(...) to include a verified
     zero-momentum Slater reference phase. The default result describes the
-    excitation operator.
+    excitation operator. Supply the matching primitive Structure as cell
+    to retain its coordinate system for subsequent selection rules.
     """
     atol = positive_tolerance(atol)
     group = reference.group
@@ -358,4 +366,5 @@ def analyze_tda_exciton(amplitudes, blocks, kpoints, occupied_maps, virtual_maps
         orbital_unitarity_error=max(occupied.unitarity_error, virtual.unitarity_error),
         orbital_group_error=max(occupied.group_error, virtual.group_error),
         kpoint_permutations=permutations,
+        cell=cell,
     )

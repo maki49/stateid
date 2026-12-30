@@ -10,6 +10,26 @@ from .structure import Structure
 
 
 @dataclass(frozen=True)
+class PhononModes:
+    """Mass-weighted Cartesian eigenvectors at one primitive-cell q.
+
+    Columns have atom-major rows (x, y, z) and may span only part of the
+    spectrum. The displacement phase is exp(+2 pi i q.(R+tau)) for
+    'phonopy' or exp(+2 pi i q.R) for 'cell'. Specify the actual q used
+    for the eigenvectors, before reciprocal folding. Without frequencies
+    all columns are analyzed together. Band numbers are one-based.
+    """
+
+    cell: Structure
+    q_fractional: np.ndarray
+    eigenvectors: np.ndarray
+    phase_convention: str
+    frequencies_thz: np.ndarray | None = None
+    band_numbers: np.ndarray | None = None
+    masses: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
 class KPointData:
     indices: np.ndarray  # one-based spatial k labels, BEFORE spin duplication
     fractional: np.ndarray

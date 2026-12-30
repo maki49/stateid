@@ -28,6 +28,18 @@ def transform_kpoint(kpoint, rotation, *, atol=1e-8):
     return np.linalg.solve(fractional_rotation(rotation, atol=atol).T, k)
 
 
+def cartesian_rotations(lattice, group, *, atol=1e-7):
+    """Polar-vector operations for a row lattice, including improper rotations."""
+    positive_tolerance(atol)
+    a = real_array(lattice, (3, 3), "lattice")
+    if np.linalg.matrix_rank(a) != 3:
+        raise ValueError("lattice must be nonsingular")
+    rotations = a.T @ group.rotations @ np.linalg.inv(a.T)
+    if not np.allclose(rotations.transpose(0, 2, 1) @ rotations, np.eye(3), atol=atol, rtol=0):
+        raise ValueError("rotations do not preserve the Cartesian metric of the lattice")
+    return rotations
+
+
 def _operations(rotations, translations, atol, time_reversals=None):
     values = np.asarray(rotations)
     if values.ndim != 3 or values.shape[1:] != (3, 3) or len(values) == 0:

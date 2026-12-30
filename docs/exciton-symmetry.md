@@ -112,6 +112,8 @@ $$
 
 电偶极跃迁的对称允许条件是 $\Gamma_{\rm tot}^*\otimes\Gamma_{\rm dipole}\otimes\Gamma_0$ 包含全对称表示，因此激发算符表示可以直接与极向量表示比较。对称允许只说明矩阵元可以非零，实际振子强度还依赖振幅。$q=0$ 标量分析亦不自动给出 singlet/triplet 标签或说明是否存在束缚激子。
 
+用 `project_excitons` 保留这里的矩阵和参考相位，随后可调用 `analyze_optical_transition` 或 `analyze_phonon_scattering`。[偶极表示、声子辅助偏振及 LiF 实测](phonon-selection-rules.md)
+
 ## 6. 完整 LR 与 SOC 的边界
 
 标准完整 LR 的共振/反共振振幅写作 $Z=(X,Y)$，稳定体系的正频率根可按 $Z^\dagger\eta Z=I$ 归一，$\eta=\operatorname{diag}(I,-I)$。对采用共轭反共振基的实现，应在两个块分别施加对应表示，并用该不定度量或已验证的左、右本征向量投影。Nalabothula 等 §III 的式 (35)、(42)–(47) 给出 BSE 左、右本征向量及共振/反共振的对应关系。实际 ABACUS 完整 LR 接口尚需验证 Y 的索引、规范及度量，不能直接套用式 (8)。 [开放全文](https://arxiv.org/html/2511.21540v2)

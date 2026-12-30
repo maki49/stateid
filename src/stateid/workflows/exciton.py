@@ -1,5 +1,7 @@
 """Spatial symmetry of fixed-momentum TDA roots on a symmetry-closed k mesh."""
 
+from dataclasses import replace
+
 import numpy as np
 
 from stateid._validation import positive_tolerance
@@ -14,14 +16,8 @@ from stateid.symmetry.exciton import (
 from ._tda import prepare_tda, require_converged
 
 
-def _serialize_subspace(result, roots, energies, names, group, energy_atol_ev):
+def _serialize_subspace(result, names, group):
     diagnostics = result.symmetry
-    selected = energies[np.asarray(roots) - 1]
-    delta = selected[:, None] - selected[None, :]
-    energy_error = max(float(np.max(np.abs(delta * rep.matrix)))
-                       for rep in diagnostics.representations)
-    if energy_error > energy_atol_ev:
-        raise ValueError(f"roots {roots} mix different excitation energies ({energy_error:.3g} eV)")
     operations = []
     for rotation, translation, permutation, rep in zip(
             group.rotations, group.translations, result.kpoint_permutations,
@@ -35,10 +31,10 @@ def _serialize_subspace(result, roots, energies, names, group, energy_atol_ev):
             "closure_error": rep.closure_error,
         })
     return {
-        "roots": list(roots),
-        "energies_ev": selected.tolist(),
+        "roots": list(result.roots),
+        "energies_ev": result.energies_ev.tolist(),
         "irreps": {names.get(key, key): count for key, count in diagnostics.match.multiplicities.items()},
-        "energy_commutator_maxabs_ev": energy_error,
+        "energy_commutator_maxabs_ev": result.energy_commutator_maxabs_ev,
         "root_orthonormality_error": result.root_orthonormality_error,
         "orbital_closure_error": result.orbital_closure_error,
         "ao_metric_error": result.orbital_metric_error,
@@ -133,20 +129,11 @@ def _band_windows(calculation):
     return records
 
 
-def analyze_exciton(calculation, *, roots, labels="local", kpoint_name=None, scope="excitation_operator",
-                    atol=1e-5, symprec=1e-6, energy_atol_ev=1e-3):
-    """Analyze one-based root groups in the little group of TDAData.q_fractional.
-
-    Use the occupied orbitals at k and virtual orbitals at electron_k_indices[k].
-    For total_state, include the phase of the complete zero-momentum determinant.
-    Conventional IrRep labels at finite q require an explicit table kpoint_name.
-    """
+def _project_excitons(calculation, roots, scope, atol, symprec, energy_atol_ev):
     symprec = positive_tolerance(symprec, "symprec")
     positive_tolerance(energy_atol_ev, "energy_atol_ev")
     if scope not in {"excitation_operator", "total_state"}:
         raise ValueError("scope must be excitation_operator or total_state")
-    if labels not in {"local", "c3v", "irrep"}:
-        raise ValueError("labels must be local, c3v, or irrep")
     calculation, norm_error = prepare_tda(calculation, atol)
     data = calculation.data
     cell, points = calculation.cell, calculation.kpoints_fractional
@@ -154,13 +141,6 @@ def analyze_exciton(calculation, *, roots, labels="local", kpoint_name=None, sco
     electrons, q = calculation.electron_k_indices, calculation.q_fractional
     if cell is None or (calculation.ao_labels is None and calculation.ao_matrix_builder is None):
         raise ValueError("exciton symmetry requires a cell and AO labels or an AO matrix builder")
-    if labels == "irrep":
-        if kpoint_name is None and np.allclose(q, 0, atol=1e-7, rtol=0):
-            kpoint_name = "GM"
-        if not isinstance(kpoint_name, str) or not kpoint_name.strip():
-            raise ValueError("irrep labels at finite q require an explicit kpoint_name")
-    elif kpoint_name is not None:
-        raise ValueError("kpoint_name is only applicable to irrep labels")
     if not isinstance(roots, (list, tuple)) or not roots:
         raise ValueError("roots must contain at least one group of one-based root numbers")
     for block in roots:
@@ -184,6 +164,60 @@ def analyze_exciton(calculation, *, roots, labels="local", kpoint_name=None, sco
 
     blocks, occupied_maps, virtual_maps, phase = _orbital_sewings(
         calculation, group, permutations, total_state=(scope == "total_state"), atol=atol, symprec=symprec)
+    results = []
+    for root_block in roots:
+        indices = np.asarray(root_block) - 1
+        result = analyze_tda_exciton(
+            data.x[:, indices], blocks, points,
+            occupied_maps, virtual_maps, reference, electron_kpoints=points[electrons],
+            reference_characters=phase, cell=cell, atol=atol,
+        )
+        selected = data.energies_ev[indices]
+        delta = selected[:, None] - selected[None, :]
+        error = max(float(np.max(np.abs(delta * rep.matrix)))
+                    for rep in result.symmetry.representations)
+        if error > energy_atol_ev:
+            raise ValueError(f"roots {root_block} mix different excitation energies ({error:.3g} eV)")
+        results.append(replace(result, roots=tuple(root_block), energies_ev=selected,
+                               energy_commutator_maxabs_ev=error))
+    return calculation, norm_error, tuple(results)
+
+
+def project_excitons(calculation, *, roots, scope="excitation_operator",
+                     atol=1e-5, symprec=1e-6, energy_atol_ev=1e-3):
+    """Return checked ExcitonSymmetryAnalysis objects for selection rules.
+
+    Use the same one-based root groups and checks as analyze_exciton.
+    This keeps the matrices, Seitz representatives and reference phases.
+    """
+    return _project_excitons(calculation, roots, scope, atol, symprec, energy_atol_ev)[2]
+
+
+def analyze_exciton(calculation, *, roots, labels="local", kpoint_name=None, scope="excitation_operator",
+                    atol=1e-5, symprec=1e-6, energy_atol_ev=1e-3):
+    """Analyze one-based root groups in the little group of TDAData.q_fractional.
+
+    Use the occupied orbitals at k and virtual orbitals at electron_k_indices[k].
+    For total_state, include the phase of the complete zero-momentum determinant.
+    Conventional IrRep labels at finite q require an explicit table kpoint_name.
+    """
+    if labels not in {"local", "c3v", "irrep"}:
+        raise ValueError("labels must be local, c3v, or irrep")
+    if labels == "irrep":
+        if kpoint_name is None and np.allclose(calculation.q_fractional, 0, atol=1e-7, rtol=0):
+            kpoint_name = "GM"
+        if not isinstance(kpoint_name, str) or not kpoint_name.strip():
+            raise ValueError("irrep labels at finite q require an explicit kpoint_name")
+    elif kpoint_name is not None:
+        raise ValueError("kpoint_name is only applicable to irrep labels")
+
+    calculation, norm_error, results = _project_excitons(
+        calculation, roots, scope, atol, symprec, energy_atol_ev)
+    data, cell = calculation.data, calculation.cell
+    points, weights = calculation.kpoints_fractional, calculation.weights
+    electrons, q = calculation.electron_k_indices, calculation.q_fractional
+    reference = results[0].symmetry.reference
+    phase, group = results[0].reference_characters, reference.group
     if labels == "irrep":
         names = irrep_labels(reference, cell.lattice_angstrom, cell.fractional_positions,
                              cell.species_ids, kpoint_name, symprec=symprec, atol=atol)
@@ -192,15 +226,8 @@ def analyze_exciton(calculation, *, roots, labels="local", kpoint_name=None, sco
     else:
         names = None
 
-    subspaces = []
-    for root_block in roots:
-        result = analyze_tda_exciton(
-            data.x[:, np.asarray(root_block) - 1], blocks, points,
-            occupied_maps, virtual_maps, reference, electron_kpoints=points[electrons],
-            reference_characters=phase, atol=atol,
-        )
-        subspaces.append(_serialize_subspace(result, root_block, data.energies_ev,
-                           names.labels if names else {}, group, energy_atol_ev))
+    subspaces = [_serialize_subspace(result, names.labels if names else {}, group)
+                 for result in results]
     return {
         "schema_version": 1, "task": "exciton", "channel": calculation.channel, "scope": scope,
         "metadata": calculation.metadata, "step": calculation.step,

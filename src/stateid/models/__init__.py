@@ -2,6 +2,7 @@
 
 from .basis import AOLabel, BasisConvention
 from .structure import Structure
-from .data import KPointData, LRData, OrbitalData, TDAData
+from .data import KPointData, LRData, OrbitalData, PhononModes, TDAData
 
-__all__ = ["AOLabel", "BasisConvention", "Structure", "KPointData", "OrbitalData", "LRData", "TDAData"]
+__all__ = ["AOLabel", "BasisConvention", "Structure", "KPointData", "OrbitalData", "LRData",
+           "PhononModes", "TDAData"]

@@ -114,6 +114,11 @@ def analyze_little_group(coefficients, operations, reference, overlap=None, *,
         if rep.closure_error > atol:
             raise ValueError(f"operation {i}: selected subspace is not closed")
         reps.append(rep)
+    return _analyze_projected(reps, reference, atol)
+
+
+def _analyze_projected(reps, reference, atol):
+    """Validate a closed, metric-preserving projection against the chosen cosets."""
     unitary, law = representation_errors([r.matrix for r in reps], reference.group)
     if max(unitary, law) > atol:
         raise ValueError("projected operations violate little-group relations or unitarity")

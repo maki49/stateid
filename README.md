@@ -183,6 +183,24 @@ amplitudes and ABACUS Wannier90 band overlaps, or from a single sector's
 nonorthogonal AO and TDA response. The [benchmark](examples/exciton_qgt.py)
 compares both methods on periodic H₂ and a two-dimensional interacting model.
 
+### Optical and one-phonon selection rules in LiF
+
+The [LiF example](examples/lif_phonon_selection.py) uses the [included ABACUS
+orbitals, TDA amplitudes and displacement forces](tests/fixtures/lif_phonons/).
+It counts independent couplings for exciton scattering and resolves the allowed
+light polarizations for direct and phonon-assisted transitions.
+
+```bash
+python -m pip install -e '.[phonons,labels]'  # Python >= 3.11 for phonopy
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python examples/lif_phonon_selection.py
+```
+
+For the lowest L doublet, phonon bands 3–4 allow light polarized along
+or perpendicular to [111]. Band 6 allows only perpendicular polarization.
+`analyze_phonon_modes` also accepts supplied eigenvector columns without
+phonopy or a force-constant calculation. [Phase conventions, partial modes
+and selection rules](docs/phonon-selection-rules.md)
+
 ### Orbital Zeeman splitting of an exciton doublet
 
 The [periodic H₃⁺ fixture](tests/fixtures/zeeman_h3/) includes KS velocities and

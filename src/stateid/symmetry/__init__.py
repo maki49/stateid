@@ -38,3 +38,12 @@ from .exciton import (ExcitonSymmetryAnalysis, ParticleHoleBlock, analyze_tda_ex
 
 __all__ += ["ExcitonSymmetryAnalysis", "ParticleHoleBlock", "analyze_tda_exciton",
             "apply_particle_hole_sewing", "kpoint_permutations", "reference_determinant_characters"]
+
+from .phonon import PhononSymmetryAnalysis, analyze_phonon_modes
+from .selection import (PolarizationChannel, SelectionRule, analyze_optical_transition,
+                        analyze_phonon_scattering, dipole_representation,
+                        optical_phonon_qpoints, phonon_assisted_transitions)
+
+__all__ += ["PhononSymmetryAnalysis", "analyze_phonon_modes", "PolarizationChannel",
+            "SelectionRule", "analyze_optical_transition", "analyze_phonon_scattering",
+            "dipole_representation", "optical_phonon_qpoints", "phonon_assisted_transitions"]
